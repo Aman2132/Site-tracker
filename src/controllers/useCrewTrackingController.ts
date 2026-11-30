@@ -18,7 +18,7 @@ import { nextTrails } from '@/utils/geo';
  * static demo dataset instead, same spirit as useAuthController's bypass.
  */
 let crewSubscriptionWired = false;
-let unsubscribeCrew: (() => void) | null = null;
+let crewSubscription: ReturnType<typeof subscribeToCrew> | null = null;
 
 /** Stores a roster snapshot and extends everyone's motion trail with it. */
 function receiveCrew(people: Person[]) {
@@ -35,11 +35,11 @@ function wireCrewSubscriptionOnce() {
     receiveCrew(SEED_PEOPLE);
     return;
   }
-  unsubscribeCrew = subscribeToCrew(receiveCrew, error => {
+  crewSubscription = subscribeToCrew(receiveCrew, error => {
     // The server ended the listener (e.g. signed out underneath it). Let the
     // next owner screen that mounts subscribe again rather than stay frozen.
     console.warn('[crew] live roster stopped —', error.message);
-    unsubscribeCrew = null;
+    crewSubscription = null;
     crewSubscriptionWired = false;
   });
 }
@@ -50,9 +50,14 @@ function wireCrewSubscriptionOnce() {
  * in gets a fresh subscription.
  */
 export function stopCrewSubscription(): void {
-  unsubscribeCrew?.();
-  unsubscribeCrew = null;
+  crewSubscription?.unsubscribe();
+  crewSubscription = null;
   crewSubscriptionWired = false;
+}
+
+export async function refreshCrewProfiles(): Promise<void> {
+  wireCrewSubscriptionOnce();
+  await crewSubscription?.refreshProfiles();
 }
 
 export function useCrewTrackingController() {

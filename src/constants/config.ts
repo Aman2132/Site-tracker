@@ -146,6 +146,7 @@ export const SITE_CREW = {
   /** Site map: height in px, and the view's span in degrees when there is only one pin (~400 m). */
   mapHeight: 240,
   mapSpanDeg: 0.004,
+  mapMarkerAvatarSize: 38,
 };
 
 /** Small previews uploaded next to each photo, so the admin dashboard's gallery stays light. */
@@ -166,13 +167,17 @@ export const CAPTURE_TASK = {
 
 /** The optional free-text note a person can add to a capture ("what I am doing"). */
 export const PHOTO_NOTE = {
-  maxChars: 500,
+  maxChars: 120,
+  maxStampLines: 3,
 };
 
-/** Burned into new captures only. Fractions scale with the full-resolution image width. */
+/** Fractions scale with the image's shorter edge, in either orientation. */
 export const PHOTO_STAMP = {
-  paddingFraction: 0.025,
-  fontFraction: 0.04,
+  insetFraction: 0.02,
+  paddingFraction: 0.014,
+  maxBoxWidthFraction: 0.86,
+  fontFraction: 0.024,
+  backgroundOpacity: 0.46,
   lineSpacing: 1.15,
   jpegQuality: 92,
 };

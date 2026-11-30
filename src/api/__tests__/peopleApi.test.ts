@@ -1,5 +1,5 @@
 import { onValue, update } from 'firebase/database';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { doc, getDocsFromServer, onSnapshot, setDoc } from 'firebase/firestore';
 
 import { createPersonProfile, reportPauseState, reportPosition, subscribeToCrew } from '@/api/peopleApi';
 import { Person } from '@/types/domain';
@@ -10,6 +10,7 @@ jest.mock('firebase/firestore', () => ({
   collection: jest.fn(),
   doc: jest.fn((_db: unknown, collection: string, id: string) => ({ collection, id })),
   getDoc: jest.fn(),
+  getDocsFromServer: jest.fn(),
   setDoc: jest.fn(async () => undefined),
   onSnapshot: jest.fn(() => jest.fn()),
 }));
@@ -26,6 +27,11 @@ const profileDoc = {
   data: () => ({ name: 'Ramesh Kumar', role: 'Driver', appRole: 'worker', color: '#1a73e8' }),
 };
 
+const profileSnapshot = (role: string) => ({
+  metadata: { fromCache: false },
+  docs: [{ ...profileDoc, data: () => ({ ...profileDoc.data(), role }) }],
+});
+
 /** Drives one subscribeToCrew cycle and returns the merged crew it emitted. */
 function emitCrew(positions: Record<string, unknown>): Person[] {
   const onChange = jest.fn();
@@ -34,7 +40,7 @@ function emitCrew(positions: Record<string, unknown>): Person[] {
   const profilesCb = (onSnapshot as jest.Mock).mock.calls[0][1];
   const positionsCb = (onValue as jest.Mock).mock.calls[0][1];
 
-  profilesCb({ docs: [profileDoc] });
+  profilesCb(profileSnapshot('Driver'));
   positionsCb({ val: () => positions });
 
   return onChange.mock.calls[onChange.mock.calls.length - 1][0];
@@ -123,10 +129,37 @@ describe('subscribeToCrew staleness', () => {
     (onSnapshot as jest.Mock).mockReturnValue(unsubProfiles);
     (onValue as jest.Mock).mockReturnValue(unsubPositions);
 
-    subscribeToCrew(jest.fn(), jest.fn())();
+    subscribeToCrew(jest.fn(), jest.fn()).unsubscribe();
 
     expect(unsubProfiles).toHaveBeenCalledTimes(1);
     expect(unsubPositions).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('refreshing the crew roster', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('merges fresh server profiles with the existing live positions', async () => {
+    const onChange = jest.fn();
+    const { refreshProfiles } = subscribeToCrew(onChange, jest.fn());
+    (onValue as jest.Mock).mock.calls[0][1]({ val: () => ({ 'worker-1': { lat: 27.7, lng: 85.3 } }) });
+    (getDocsFromServer as jest.Mock).mockResolvedValueOnce(profileSnapshot('Mason'));
+
+    await refreshProfiles();
+
+    expect(onChange).toHaveBeenLastCalledWith([expect.objectContaining({ role: 'Mason', lat: 27.7, lng: 85.3 })]);
+  });
+
+  it('keeps a newer live roster that arrives while a manual refresh is in flight', async () => {
+    const onChange = jest.fn();
+    const { refreshProfiles } = subscribeToCrew(onChange, jest.fn());
+    (getDocsFromServer as jest.Mock).mockResolvedValueOnce(profileSnapshot('Older title'));
+    const pending = refreshProfiles();
+    (onSnapshot as jest.Mock).mock.calls[0][1](profileSnapshot('Latest title'));
+    await pending;
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith([expect.objectContaining({ role: 'Latest title' })]);
   });
 });
 

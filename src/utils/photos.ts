@@ -36,11 +36,6 @@ export function countBySite(photos: Photo[]): Map<string | undefined, number> {
   return counts;
 }
 
-/** A note as stored: trimmed and capped. Empty means "no note". */
-export function cleanNote(input: string, maxChars: number): string {
-  return input.trim().slice(0, maxChars).trim();
-}
-
 /**
  * What background sync should upload now: this person's unsynced captures,
  * minus the one whose note is being typed (its record can't be edited once uploaded).

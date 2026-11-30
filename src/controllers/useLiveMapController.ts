@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { DEFAULT_COORDS, HAS_GOOGLE_MAPS_KEY, LIVE_MAP } from '@/constants/config';
 import { useCrewTrackingController } from '@/controllers/useCrewTrackingController';
+import { useDirectionsController } from '@/controllers/useDirectionsController';
 import { useMapMotionController } from '@/controllers/useMapMotionController';
 import { getCurrentPosition } from '@/services/locationService';
 import { requestForegroundLocationPermission } from '@/services/permissionsService';
@@ -16,6 +17,7 @@ import { bearingDegrees, crewCenter } from '@/utils/geo';
  */
 export function useLiveMapController() {
   const crew = useCrewTrackingController();
+  const directions = useDirectionsController();
   const { trails, loaded } = crew;
   // Deactivated people aren't tracked any more, so they don't belong on the map.
   const people = useMemo(() => crew.people.filter(person => person.active !== false), [crew.people]);
@@ -192,5 +194,6 @@ export function useLiveMapController() {
     selectedPerson,
     selectPerson,
     clearSelection,
+    openDirections: () => selectedPerson && selectedPerson.lastFixAt > 0 && directions(selectedPerson),
   };
 }

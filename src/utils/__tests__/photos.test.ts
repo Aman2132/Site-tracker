@@ -2,7 +2,6 @@ import { Photo } from '@/types/domain';
 import {
   autoSyncable,
   sharedValue,
-  cleanNote,
   captureFileName,
   countBySite,
   displaySize,
@@ -167,18 +166,6 @@ describe('countBySite', () => {
       ['b', 1],
       [undefined, 1],
     ]);
-  });
-});
-
-describe('cleanNote', () => {
-  it('trims and caps the length', () => {
-    expect(cleanNote('  pouring slab  ', 50)).toBe('pouring slab');
-    expect(cleanNote('abcdef', 3)).toBe('abc');
-    expect(cleanNote('ab  cd', 3)).toBe('ab');
-  });
-
-  it('turns whitespace-only into empty, meaning no note', () => {
-    expect(cleanNote('   ', 50)).toBe('');
   });
 });
 

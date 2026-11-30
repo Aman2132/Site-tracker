@@ -1,6 +1,6 @@
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import React, { useEffect } from 'react';
-import { FlatList, StyleSheet } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, Text } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 
 import LoadingView from '@/components/common/LoadingView';
@@ -9,7 +9,7 @@ import ScreenTitle from '@/components/common/ScreenTitle';
 import CrewListItem from '@/components/owner/CrewListItem';
 import CrewMemberActions from '@/components/owner/CrewMemberActions';
 import PersonDetailSheet from '@/components/owner/PersonDetailSheet';
-import { spacing } from '@/constants/theme';
+import { colors, spacing, typography } from '@/constants/theme';
 import { useCrewManagementController } from '@/controllers/useCrewManagementController';
 import { OwnerTabParamList } from '@/types/navigation';
 
@@ -28,15 +28,22 @@ export default function CrewScreen() {
     navigation.setParams({ personId: undefined } as never);
   }, [focusPersonId, select, navigation]);
 
-  if (!crew.loaded) return <LoadingView />;
-
   return (
     <ScreenContainer padded={false}>
       <ScreenTitle>Crew</ScreenTitle>
+      {crew.refreshError && (
+        <Text style={styles.refreshError} accessibilityLiveRegion="polite">
+          {crew.refreshError}
+        </Text>
+      )}
       <FlatList
         data={crew.crew}
         keyExtractor={item => item.id}
         contentContainerStyle={styles.list}
+        refreshControl={
+          <RefreshControl refreshing={crew.refreshing} onRefresh={crew.refresh} colors={[colors.primary]} />
+        }
+        ListEmptyComponent={!crew.loaded && !crew.refreshError && !crew.refreshing ? <LoadingView /> : null}
         renderItem={({ item }) => (
           <CrewListItem person={item} subtitle={crew.subtitleOf(item)} onPress={() => crew.select(item.id)} />
         )}
@@ -48,6 +55,7 @@ export default function CrewScreen() {
         <KeyboardAvoidingView behavior="padding" style={StyleSheet.absoluteFill} pointerEvents="box-none">
           <PersonDetailSheet
             person={person}
+            showContact
             onClose={() => crew.select(null)}
             onOpenMaps={() => crew.openInMaps(person)}
           >
@@ -69,5 +77,6 @@ export default function CrewScreen() {
 }
 
 const styles = StyleSheet.create({
-  list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
+  list: { flexGrow: 1, paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
+  refreshError: { ...typography.bodySmall, color: colors.dangerText, paddingHorizontal: spacing.lg },
 });

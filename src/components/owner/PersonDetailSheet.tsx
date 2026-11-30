@@ -31,6 +31,8 @@ interface PersonDetailSheetProps {
   onClose: () => void;
   /** Opens the last known position in the phone's maps app. Hidden for someone with no position yet. */
   onOpenMaps?: () => void;
+  onDirections?: () => void;
+  showContact?: boolean;
   /** Extra section under the details — the Crew screen puts the owner's edit controls here. */
   children?: ReactNode;
 }
@@ -40,7 +42,7 @@ interface PersonDetailSheetProps {
  * and an explicit stale/paused banner rather than presenting a last-known
  * point as if it were live.
  */
-export default function PersonDetailSheet({ person, onClose, onOpenMaps, children }: PersonDetailSheetProps) {
+export default function PersonDetailSheet({ person, onClose, onOpenMaps, onDirections, showContact, children }: PersonDetailSheetProps) {
   const insets = useSafeAreaInsets();
   const isStale = person.kind === 'stale' || person.paused;
   // lastFixAt is 0 for someone who has never reported a position (see
@@ -77,6 +79,8 @@ export default function PersonDetailSheet({ person, onClose, onOpenMaps, childre
         <View style={styles.headText}>
           <Text style={styles.name}>{person.name}</Text>
           <Text style={styles.role}>{person.role}</Text>
+          {showContact && person.email ? <Text style={styles.contact}>{person.email}</Text> : null}
+          {showContact && person.phone ? <Text style={styles.contact}>{person.phone}</Text> : null}
         </View>
       </View>
 
@@ -114,6 +118,15 @@ export default function PersonDetailSheet({ person, onClose, onOpenMaps, childre
         </TouchableOpacity>
       )}
 
+      {hasFix && onDirections && (
+        <>
+          <TouchableOpacity style={styles.mapsButton} onPress={onDirections} accessibilityRole="button" accessibilityLabel={`Directions to ${person.name}`}>
+            <Ionicons name="navigate-outline" size={spacing.lg} color={colors.primary} />
+            <Text style={styles.mapsText}>Directions</Text>
+          </TouchableOpacity>
+          <Text style={styles.destinationNote}>Uses the last shared position. The destination will not follow them.</Text>
+        </>
+      )}
       {children}
     </View>
   );
@@ -130,6 +143,7 @@ function Row({ icon, label, value }: { icon: IconName; label: string; value: str
 }
 
 const styles = StyleSheet.create({
+  destinationNote: { ...typography.bodySmall, color: colors.textMuted, marginTop: spacing.xs },
   sheet: {
     position: 'absolute',
     left: 0,
@@ -172,6 +186,7 @@ const styles = StyleSheet.create({
   headText: { flex: 1 },
   name: { ...typography.heading, color: colors.text },
   role: { fontFamily: fontFamily.medium, fontSize: 13, color: colors.textMuted, marginTop: 1 },
+  contact: { ...typography.bodySmall, color: colors.textMuted },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
