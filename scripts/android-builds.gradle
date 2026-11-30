@@ -1,0 +1,20 @@
+android.buildTypes.create('preview') {
+    initWith android.buildTypes.release
+    matchingFallbacks = ['release']
+    applicationIdSuffix = '.preview'
+    resValue 'string', 'app_name', 'Site Tracker Preview'
+}
+
+// The preview version is independent of the production version in app.config.ts.
+androidComponents.onVariants(androidComponents.selector().withBuildType('preview')) { variant ->
+    variant.outputs.each { output ->
+        output.versionName.set('1.0.0-preview')
+        output.versionCode.set(1)
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType('release')) { variant ->
+    variant.outputs.each { output ->
+        output.outputFileName.set(output.versionName.map { versionName -> "Site Tracker ${versionName}.apk".toString() })
+    }
+}

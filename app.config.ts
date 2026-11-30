@@ -24,6 +24,7 @@ const config: ExpoConfig = {
   icon: './assets/icon.png',
   android: {
     package: 'com.sitetracker.app',
+    versionCode: 1,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       backgroundColor: '#1c4ff0',
@@ -37,6 +38,7 @@ const config: ExpoConfig = {
     ],
   },
   plugins: [
+    './scripts/withAndroidBuilds.cjs',
     [
       // The top-level `splash` key no longer exists; the splash is configured
       // through this plugin only.

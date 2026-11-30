@@ -1,6 +1,7 @@
+import { nativeApplicationVersion } from 'expo-application';
 import Constants from 'expo-constants';
 
-/** The version from app.config.ts, e.g. "1.0.0". */
+/** The installed app's version, including Android preview builds. */
 export function appVersion(): string {
-  return Constants.expoConfig?.version ?? '—';
+  return nativeApplicationVersion ?? Constants.expoConfig?.version ?? '—';
 }
