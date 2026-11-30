@@ -6,19 +6,20 @@ import { logInventoryUsage } from '@/api/inventoryApi';
 import { INVENTORY, PHOTO_NOTE } from '@/constants/config';
 import { refreshPhotoStamp } from '@/controllers/photoStampActions';
 import { setLocalPhotoInventory, setLocalPhotoNote } from '@/services/photoQueueStorage';
+import { countPhotoStampNoteLines } from '@/services/photoStampService';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useInventoryStore } from '@/store/useInventoryStore';
 import { usePhotoStore } from '@/store/usePhotoStore';
 import { linkableEntries, usageProblem } from '@/utils/inventory';
-import { cleanNote, sharedValue } from '@/utils/photos';
+import { sharedValue } from '@/utils/photos';
+
+const stampFitMessage = `Shorten the note to fit in ${PHOTO_NOTE.maxStampLines} lines on the photo.`;
 
 /**
- * The photo details sheet's state (note + optional inventory entry it is proof
- * for), for one capture (Queue) or a batch picked from the camera tray. While
- * it is open those captures are held back from background upload, because an
- * uploaded record is never edited — the note and link must go with it.
+ * The camera tray can edit notes and inventory links. My Photos can edit only
+ * the inventory link. Hold the selected captures back from upload while editing.
  */
-export function usePhotoNoteController() {
+export function usePhotoNoteController({ inventoryOnly = false } = {}) {
   const editingIds = usePhotoStore(state => state.noteEditingIds);
   const photos = usePhotoStore(state => state.photos);
   const setNoteEditingIds = usePhotoStore(state => state.setNoteEditingIds);
@@ -31,7 +32,6 @@ export function usePhotoNoteController() {
     () => photos.filter(photo => editingIds.includes(photo.id) && !photo.synced),
     [photos, editingIds]
   );
-
   /** Only my own deliveries at the photos' site can take them as proof (any site when they differ). */
   const linkable = useMemo(() => {
     if (!editing.length || !myId) return [];
@@ -56,35 +56,54 @@ export function usePhotoNoteController() {
   );
 
   /**
-   * Applies the note and link to every selected capture (replacing what each
-   * had) and, when `used` is given, logs that much of the linked item as
+   * Applies changes to the selected captures and, when `used` is given,
+   * logs that much of the linked item as
    * consumed — once for the whole batch, with the note as its reason. Checks
    * the usage first so nothing is saved half-way. Resolves with what's wrong, or null.
    */
   const saveNote = useCallback(async (input: string, inventoryId: string | null, used: number | null) => {
-    const { noteEditingIds, photos: all, setNote, setInventoryId } = usePhotoStore.getState();
-    const note = cleanNote(input, PHOTO_NOTE.maxChars);
+    const { noteEditingIds, photos: all, syncStatus, setNote, setInventoryId } = usePhotoStore.getState();
+    if (!inventoryOnly && input.length > PHOTO_NOTE.maxChars) {
+      return `Shorten the note to ${PHOTO_NOTE.maxChars} characters.`;
+    }
+    const note = inventoryOnly ? null : input.trim();
+    const selected = all.filter(
+      photo => noteEditingIds.includes(photo.id) && !photo.synced && syncStatus[photo.id] !== 'syncing'
+    );
+    if (!selected.length) return 'These photos are no longer available to edit.';
+    if (note !== null && selected.some(photo => photo.localStamp && photo.mediaType !== 'video')) {
+      try {
+        if (await countPhotoStampNoteLines(note) > PHOTO_NOTE.maxStampLines) return stampFitMessage;
+      } catch (error) {
+        console.warn('[photos] could not check note layout', error);
+        return 'Could not check how the note fits on the photo. Try again.';
+      }
+      if (usePhotoStore.getState().noteEditingIds !== noteEditingIds) {
+        return 'The selected photos changed. Try again.';
+      }
+    }
     const entry = inventoryId
       ? useInventoryStore.getState().entries.find(e => e.id === inventoryId)
       : undefined;
     // A photo note may be longer than a usage note is allowed to be; the usage log keeps the start.
-    const usageNote = (note || 'Photo proof').slice(0, INVENTORY.maxNoteChars);
+    const usageNote = ((note ?? sharedValue(selected.map(photo => photo.note))) || 'Photo proof').slice(
+      0,
+      INVENTORY.maxNoteChars
+    );
     if (used != null) {
       if (!entry) return 'That item is not available any more.';
       const problem = usageProblem(entry, used, usageNote, INVENTORY.maxNoteChars);
       if (problem) return problem;
     }
-    for (const photo of all) {
-      if (
-        !noteEditingIds.includes(photo.id) ||
-        photo.synced ||
-        usePhotoStore.getState().syncStatus[photo.id] === 'syncing'
-      )
-        continue;
-      setNote(photo.id, note);
-      await setLocalPhotoNote(photo.personId, photo.id, note);
+    for (const photo of selected) {
+      if (usePhotoStore.getState().syncStatus[photo.id] === 'syncing') continue;
+      if (note !== null) {
+        setNote(photo.id, note);
+        await setLocalPhotoNote(photo.personId, photo.id, note);
+      }
       setInventoryId(photo.id, inventoryId);
       await setLocalPhotoInventory(photo.personId, photo.id, inventoryId);
+      if (note === null) continue;
       try {
         await refreshPhotoStamp({ ...photo, note });
       } catch (error) {
@@ -99,7 +118,7 @@ export function usePhotoNoteController() {
       );
     }
     return null;
-  }, []);
+  }, [inventoryOnly]);
 
   return {
     editing,

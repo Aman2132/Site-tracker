@@ -28,10 +28,10 @@ it('includes signed coordinates, multiline Unicode notes and the frozen capture 
     note: 'Concrete inspection\nनेपाल ✓',
     localStamp: { sourceUri: photo.uri, timeLabel: 'frozen capture time' },
   });
-  expect(text).toContain('GPS: -27.717245, 85.323961');
-  expect(text).not.toContain('Accuracy');
-  expect(text).toContain('Time: frozen capture time');
-  expect(text).toContain('Note: Concrete inspection\nनेपाल ✓');
+  expect(text.metadata).toContain('GPS: -27.717245, 85.323961');
+  expect(text.metadata).not.toContain('Accuracy');
+  expect(text.metadata).toContain('Time: frozen capture time');
+  expect(text.note).toBe('Note: Concrete inspection\nनेपाल ✓');
 });
 
 it('omits offsets from previously saved local capture labels when restamping', () => {
@@ -39,8 +39,8 @@ it('omits offsets from previously saved local capture labels when restamping', (
     ...photo,
     localStamp: { sourceUri: photo.uri, timeLabel: '2026-11-18 14:32:10 +05:45' },
   });
-  expect(text).toContain('Date: 2026-11-18\nTime: 14:32:10');
-  expect(text).not.toContain('+05:45');
+  expect(text.metadata).toContain('Date: 2026-11-18\nTime: 14:32:10');
+  expect(text.metadata).not.toContain('+05:45');
 });
 
 it('shows new capture date and time on separate labelled lines', () => {
@@ -48,7 +48,7 @@ it('shows new capture date and time on separate labelled lines', () => {
     ...photo,
     localStamp: { sourceUri: photo.uri, timeLabel: photoStampTime(photo.takenAt, 345) },
   });
-  expect(text).toContain('Date: 2026-11-18\nTime: 14:32:10');
+  expect(text.metadata).toContain('Date: 2026-11-18\nTime: 14:32:10');
 });
 
 it('does not opt older photos or videos into stamping', () => {
@@ -61,7 +61,7 @@ it('does not opt older photos or videos into stamping', () => {
 it('renders new captures even without a note and rerenders when a note changes or is removed', () => {
   const initial = { ...photo, localStamp: { sourceUri: photo.uri, timeLabel: 'time' } };
   expect(needsPhotoStamp(initial)).toBe(true);
-  expect(photoStampText(initial)).toContain('Note: No note');
+  expect(photoStampText(initial).note).toBe('Note: No note');
   const rendered = { ...initial, localStamp: { ...initial.localStamp, renderedNote: '' } };
   expect(needsPhotoStamp(rendered)).toBe(false);
   expect(needsPhotoStamp({ ...rendered, note: 'Updated' })).toBe(true);

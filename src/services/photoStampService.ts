@@ -4,7 +4,7 @@ import { PHOTO_STAMP } from '@/constants/config';
 import { deleteLocalFiles, keepCaptureFile } from '@/services/localMediaService';
 import { createThumbnail } from '@/services/thumbnailService';
 import { Photo } from '@/types/domain';
-import { needsPhotoStamp, photoStampText } from '@/utils/photoStamp';
+import { needsPhotoStamp, photoStampNote, photoStampText } from '@/utils/photoStamp';
 import { captureFileName, thumbFileName } from '@/utils/photos';
 
 interface StampResult {
@@ -14,8 +14,14 @@ interface StampResult {
 }
 
 const native = requireOptionalNativeModule<{
-  renderAsync(uri: string, text: string, options: typeof PHOTO_STAMP): Promise<StampResult>;
+  renderAsync(uri: string, metadata: string, note: string, options: typeof PHOTO_STAMP): Promise<StampResult>;
+  countNoteLinesAsync(note: string, options: typeof PHOTO_STAMP): Promise<number>;
 }>('PhotoStamp');
+
+export async function countPhotoStampNoteLines(input: string): Promise<number> {
+  if (!native?.countNoteLinesAsync) throw new Error('Note layout requires the updated Android build.');
+  return native.countNoteLinesAsync(photoStampNote(input), PHOTO_STAMP);
+}
 
 /** Device work only. Returns new files; the controller persists them before removing old derivatives. */
 export async function renderPhotoStamp(photo: Photo): Promise<Photo> {
@@ -23,7 +29,8 @@ export async function renderPhotoStamp(photo: Photo): Promise<Photo> {
   if (!native) throw new Error('Photo stamping requires the updated Android build.');
   const created: string[] = [];
   try {
-    const result = await native.renderAsync(photo.localStamp.sourceUri, photoStampText(photo), PHOTO_STAMP);
+    const { metadata, note } = photoStampText(photo);
+    const result = await native.renderAsync(photo.localStamp.sourceUri, metadata, note, PHOTO_STAMP);
     created.push(result.uri);
     const suffix = result.uri
       .split('/')

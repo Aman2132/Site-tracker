@@ -1,5 +1,18 @@
 import { Linking, Platform } from 'react-native';
 
+/** Opens directions from this device's location; Google Maps resolves the origin. */
+export async function openDirections(lat: number, lng: number): Promise<void> {
+  if (
+    !Number.isFinite(lat) || !Number.isFinite(lng) ||
+    Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)
+  ) {
+    throw new Error('No usable destination location.');
+  }
+  const destination = encodeURIComponent(`${lat},${lng}`);
+  // A universal URL also works in the browser when the Maps app is unavailable.
+  await Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${destination}`);
+}
+
 /**
  * Opens a point in the phone's maps app (Google Maps on Android), falling
  * back to Google Maps in the browser when no app takes the link.

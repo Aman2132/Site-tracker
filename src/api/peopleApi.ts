@@ -12,12 +12,15 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   onSnapshot,
   query,
   setDoc,
   updateDoc,
   where,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 
 import { firestore, rtdb } from './firebaseClient';
@@ -71,8 +74,12 @@ function mergePersonProfile(profile: PersonProfile, live: LivePosition | undefin
 }
 
 /** Fetches one person's static profile — used right after sign-in to resolve appRole. */
-export async function fetchPersonProfile(uid: string): Promise<PersonProfile | null> {
-  const snap = await getDoc(doc(firestore, 'people', uid));
+export async function fetchPersonProfile(
+  uid: string,
+  source: 'default' | 'server' = 'default'
+): Promise<PersonProfile | null> {
+  const read = source === 'server' ? getDocFromServer : getDoc;
+  const snap = await read(doc(firestore, 'people', uid));
   if (!snap.exists()) return null;
   return { id: snap.id, ...(snap.data() as Omit<PersonProfile, 'id'>) };
 }
@@ -122,49 +129,62 @@ export async function updatePersonProfile(uid: string, changes: PersonProfileCha
 /**
  * Live crew feed for the owner's Map/Crew screens. Subscribes to the
  * roster once and to positions continuously, re-merging on every change.
- * Call the returned function to unsubscribe (e.g. on sign-out). `onError`
+ * Call `unsubscribe` on sign-out or `refreshProfiles` for a server read. `onError`
  * fires if either listener is ended by the server (e.g. permission denied);
  * both are torn down then, and the caller must re-subscribe.
  */
 export function subscribeToCrew(
   onChange: (people: Person[]) => void,
   onError: (error: Error) => void
-): () => void {
+) {
+  const roster = collection(firestore, 'people');
   let profiles: PersonProfile[] = [];
   let positions: Record<string, LivePosition> = {};
+  let active = true;
+  let serverRevision = 0;
 
   const emit = () => onChange(profiles.map(profile => mergePersonProfile(profile, positions[profile.id])));
 
   let unsubProfiles = () => {};
   let unsubPositions = () => {};
   const unsubscribe = () => {
+    active = false;
     unsubProfiles();
     unsubPositions();
   };
   const fail = (error: Error) => {
+    if (!active) return;
     unsubscribe();
     onError(error);
   };
 
-  unsubProfiles = onSnapshot(
-    collection(firestore, 'people'),
-    snapshot => {
-      profiles = snapshot.docs.map(d => ({ id: d.id, ...(d.data() as Omit<PersonProfile, 'id'>) }));
-      emit();
-    },
-    fail
-  );
+  const receiveProfiles = (snapshot: QuerySnapshot) => {
+    if (!active) return;
+    if (!snapshot.metadata.fromCache) serverRevision++;
+    profiles = snapshot.docs.map(d => ({ id: d.id, ...(d.data() as Omit<PersonProfile, 'id'>) }));
+    emit();
+  };
+
+  unsubProfiles = onSnapshot(roster, receiveProfiles, fail);
 
   unsubPositions = onValue(
     ref(rtdb, 'positions'),
     snapshot => {
+      if (!active) return;
       positions = (snapshot.val() as Record<string, LivePosition>) ?? {};
       emit();
     },
     fail
   );
 
-  return unsubscribe;
+  const refreshProfiles = async () => {
+    const revision = serverRevision;
+    const snapshot = await getDocsFromServer(roster);
+    // A live snapshot received during the read already updated the roster.
+    if (active && serverRevision === revision) receiveProfiles(snapshot);
+  };
+
+  return { unsubscribe, refreshProfiles };
 }
 
 /** Reports the signed-in worker's own position. Fire-and-forget from the caller's side. */

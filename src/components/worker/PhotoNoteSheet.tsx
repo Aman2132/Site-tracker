@@ -30,8 +30,9 @@ interface PhotoNoteSheetProps {
    * Resolves with what's wrong (the sheet stays open and shows it), or null when saved.
    */
   onSave: (note: string, inventoryId: string | null, used: number | null) => Promise<string | null>;
+  inventoryOnly?: boolean;
   onClose: () => void;
-  /** Camera tray: captures that can be ticked into the batch. Absent for a single capture (Queue). */
+  /** Camera tray: captures that can be ticked into the batch. */
   choices?: Photo[];
   /** Which of `choices` the note applies to. */
   selectedIds?: string[];
@@ -51,6 +52,7 @@ export default function PhotoNoteSheet({
   inventoryId,
   items,
   onSave,
+  inventoryOnly = false,
   onClose,
   choices,
   selectedIds = [],
@@ -85,8 +87,12 @@ export default function PhotoNoteSheet({
 
   const count = choices ? selectedIds.length : 1;
   const linkedItem = items.find(item => item.id === linked);
+  const noteProblem = !inventoryOnly && draft.length > PHOTO_NOTE.maxChars
+    ? `Shorten the note to ${PHOTO_NOTE.maxChars} characters.`
+    : null;
+  const saveDisabled = count === 0 || busy || !!noteProblem;
   const save = async () => {
-    if (count === 0) return;
+    if (saveDisabled) return;
     const amount = linkedItem && used.trim() ? parseQuantity(used) : null;
     if (linkedItem && used.trim() && amount == null) {
       setError('Enter how much was used (a number above 0), or leave it empty.');
@@ -108,7 +114,7 @@ export default function PhotoNoteSheet({
         keyboardShouldPersistTaps="handled"
       >
         <Text style={styles.title}>
-          {choices && count !== 1 ? `Note for ${count} captures` : 'What are you doing?'}
+          {inventoryOnly ? 'Link an inventory item' : count === 1 ? 'What are you doing?' : `Note for ${count} captures`}
         </Text>
         {choices && choices.length > 1 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.picks}>
@@ -140,19 +146,34 @@ export default function PhotoNoteSheet({
             })}
           </ScrollView>
         )}
-        <TextInput
-          style={styles.input}
-          value={draft}
-          onChangeText={setDraft}
-          placeholder="Optional note, e.g. Pouring slab, east side"
-          placeholderTextColor={colors.textFaint}
-          maxLength={PHOTO_NOTE.maxChars}
-          multiline
-          autoFocus
-          textAlignVertical="top"
-          accessibilityLabel="Photo note"
-        />
-        {items.length > 0 && (
+        {!inventoryOnly && (
+          <>
+            <TextInput
+              style={styles.input}
+              value={draft}
+              onChangeText={text => {
+                setDraft(text);
+                setError(null);
+              }}
+              placeholder="Optional note, e.g. Pouring slab, east side"
+              placeholderTextColor={colors.textFaint}
+              maxLength={PHOTO_NOTE.maxChars}
+              multiline
+              autoFocus
+              textAlignVertical="top"
+              accessibilityLabel="Photo note"
+            />
+            <Text style={styles.counter}>
+              {draft.length}/{PHOTO_NOTE.maxChars} characters
+            </Text>
+          </>
+        )}
+        {noteProblem && (
+          <Text style={styles.error} accessibilityLiveRegion="polite">
+            {noteProblem}
+          </Text>
+        )}
+        {(items.length > 0 || (inventoryOnly && inventoryId)) && (
           <>
             <Text style={styles.label}>PROOF FOR AN ITEM (OPTIONAL)</Text>
             <View style={styles.chips}>
@@ -172,6 +193,9 @@ export default function PhotoNoteSheet({
               ))}
             </View>
           </>
+        )}
+        {inventoryOnly && items.length === 0 && !inventoryId && (
+          <Text style={styles.label}>No inventory items available for this photo.</Text>
         )}
         {linkedItem && (
           <>
@@ -203,11 +227,11 @@ export default function PhotoNoteSheet({
             </View>
           </>
         )}
-        {error && <Text style={styles.error}>{error}</Text>}
+        {error && !noteProblem && <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text>}
         <TouchableOpacity
-          style={[styles.save, (count === 0 || busy) && styles.saveDisabled]}
+          style={[styles.save, saveDisabled && styles.saveDisabled]}
           onPress={save}
-          disabled={count === 0 || busy}
+          disabled={saveDisabled}
           activeOpacity={0.85}
           accessibilityRole="button"
         >
@@ -299,6 +323,7 @@ const styles = StyleSheet.create({
   },
   allLeftText: { fontFamily: fontFamily.bold, fontSize: 13, color: colors.primary },
   error: { fontFamily: fontFamily.medium, fontSize: 13, color: colors.dangerText },
+  counter: { ...typography.label, color: colors.textMuted, textAlign: 'right' },
   label: { ...typography.label, color: colors.textMuted },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   chip: {

@@ -146,6 +146,7 @@ export const SITE_CREW = {
   /** Site map: height in px, and the view's span in degrees when there is only one pin (~400 m). */
   mapHeight: 240,
   mapSpanDeg: 0.004,
+  mapMarkerAvatarSize: 38,
 };
 
 /** Small previews uploaded next to each photo, so the admin dashboard's gallery stays light. */
@@ -166,13 +167,17 @@ export const CAPTURE_TASK = {
 
 /** The optional free-text note a person can add to a capture ("what I am doing"). */
 export const PHOTO_NOTE = {
-  maxChars: 500,
+  maxChars: 120,
+  maxStampLines: 3,
 };
 
-/** Burned into new captures only. Fractions scale with the full-resolution image width. */
+/** Fractions scale with the image's shorter edge, in either orientation. */
 export const PHOTO_STAMP = {
-  paddingFraction: 0.025,
-  fontFraction: 0.04,
+  insetFraction: 0.02,
+  paddingFraction: 0.014,
+  maxBoxWidthFraction: 0.86,
+  fontFraction: 0.024,
+  backgroundOpacity: 0.46,
   lineSpacing: 1.15,
   jpegQuality: 92,
 };
@@ -249,19 +254,12 @@ export const FIREBASE_CONFIG = {
 // real value is set — making it the reliable check here.
 export const HAS_FIREBASE_CONFIG = FIREBASE_CONFIG.projectId.length > 0;
 
-/**
- * Supabase config — used only for Storage (photo files), see
- * api/supabaseClient.ts. Firebase Storage started requiring a billing
- * account (Blaze) for every project, including free-tier usage, as of
- * Feb 2026; everything else (Auth, Firestore, Realtime Database) stays on
- * Firebase, which is still free with no card required.
- */
-export const SUPABASE_CONFIG = {
-  url: process.env.EXPO_PUBLIC_SUPABASE_URL ?? '',
-  publishableKey: process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? '',
+/** Public origin of the dashboard API that signs and completes R2 uploads. */
+export const PHOTO_UPLOAD = {
+  apiOrigin: process.env.EXPO_PUBLIC_PHOTO_UPLOAD_API_URL?.trim() ||
+    'https://site-tracker-admin-web.vercel.app',
+  endpoint: '/api/photos/upload',
 } as const;
-
-export const HAS_SUPABASE_CONFIG = SUPABASE_CONFIG.url.length > 0;
 
 /** Items tab: what the crew receive at a site. */
 export const INVENTORY = {
