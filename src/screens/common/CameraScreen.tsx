@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
-import React, { useEffect, useState } from 'react';
+import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
+import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Camera } from 'react-native-vision-camera';
@@ -83,6 +83,8 @@ function CameraView() {
     saveNote,
     linkable,
   } = usePhotoNoteController();
+  const isFocused = useIsFocused();
+  useFocusEffect(useCallback(() => closeNote, [closeNote]));
   const insets = useSafeAreaInsets();
   const [editingTask, setEditingTask] = useState(false);
   const navigation = useNavigation();
@@ -202,7 +204,7 @@ function CameraView() {
       {problem && <CameraProblemOverlay message={problem.message} onRetry={retry} />}
 
       <PhotoNoteSheet
-        visible={noteVisible}
+        visible={isFocused && noteVisible}
         note={sharedNote}
         inventoryId={sharedInventoryId}
         items={linkable}

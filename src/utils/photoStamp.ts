@@ -8,14 +8,20 @@ export function photoStampTime(
   return new Date(takenAt + offsetMinutes * 60_000).toISOString().slice(0, 19).replace('T', ' ');
 }
 
-export function photoStampText(photo: Photo): string {
+export function photoStampText(photo: Photo): { metadata: string; note: string } {
   const label = (photo.localStamp?.timeLabel ?? photoStampTime(photo.takenAt)).replace(/\s[+-]\d{2}:\d{2}$/, '');
   const match = /^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})$/.exec(label);
-  return [
-    `GPS: ${photo.lat.toFixed(6)}, ${photo.lng.toFixed(6)}`,
-    ...(match ? [`Date: ${match[1]}`, `Time: ${match[2]}`] : [`Time: ${label}`]),
-    `Note: ${photo.note?.trim() || 'No note'}`,
-  ].join('\n');
+  return {
+    metadata: [
+      `GPS: ${photo.lat.toFixed(6)}, ${photo.lng.toFixed(6)}`,
+      ...(match ? [`Date: ${match[1]}`, `Time: ${match[2]}`] : [`Time: ${label}`]),
+    ].join('\n'),
+    note: photoStampNote(photo.note ?? ''),
+  };
+}
+
+export function photoStampNote(note: string): string {
+  return `Note: ${note.trim() || 'No note'}`;
 }
 
 export function needsPhotoStamp(photo: Photo): boolean {

@@ -8,10 +8,14 @@ class PhotoStampModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("PhotoStamp")
 
-    // Expo runs AsyncFunction off the JS/UI thread. Images never cross the bridge as base64.
-    AsyncFunction("renderAsync") { uri: String, text: String, options: Map<String, Double> ->
+    // The full-resolution JPEG stays on disk.
+    AsyncFunction("renderAsync") { uri: String, metadata: String, note: String, options: Map<String, Double> ->
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
-      PhotoStampRenderer.render(uri, text, options, context.cacheDir)
+      PhotoStampRenderer.render(uri, metadata, note, options, context.cacheDir)
+    }
+
+    AsyncFunction("countNoteLinesAsync") { note: String, options: Map<String, Double> ->
+      PhotoStampRenderer.countNoteLines(note, options)
     }
   }
 }

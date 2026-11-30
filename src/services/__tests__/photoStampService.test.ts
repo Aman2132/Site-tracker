@@ -1,11 +1,15 @@
 import { deleteLocalFiles, keepCaptureFile } from '@/services/localMediaService';
-import { renderPhotoStamp } from '@/services/photoStampService';
+import { countPhotoStampNoteLines, renderPhotoStamp } from '@/services/photoStampService';
 import { createThumbnail } from '@/services/thumbnailService';
 import { Photo } from '@/types/domain';
 
 const mockRender = jest.fn();
+const mockCountLines = jest.fn();
 jest.mock('expo', () => ({
-  requireOptionalNativeModule: () => ({ renderAsync: (...args: unknown[]) => mockRender(...args) }),
+  requireOptionalNativeModule: () => ({
+    renderAsync: (...args: unknown[]) => mockRender(...args),
+    countNoteLinesAsync: (...args: unknown[]) => mockCountLines(...args),
+  }),
 }));
 jest.mock('@/constants/config', () => ({
   PHOTO_STAMP: { paddingFraction: 0.025, fontFraction: 0.025, lineSpacing: 1.15, jpegQuality: 92 },
@@ -42,7 +46,8 @@ it('renders from the untouched original, then creates and persists a thumbnail o
   const result = await renderPhotoStamp(photo);
   expect(mockRender).toHaveBeenCalledWith(
     photo.localStamp?.sourceUri,
-    expect.stringContaining('Note: Final note'),
+    expect.stringContaining('GPS:'),
+    'Note: Final note',
     expect.anything()
   );
   expect(result.width).toBe(3024);
@@ -52,6 +57,14 @@ it('renders from the untouched original, then creates and persists a thumbnail o
   expect(createThumbnail).toHaveBeenCalledWith(result.uri);
   expect(result.localStamp).toEqual({ ...photo.localStamp, renderedNote: 'Final note' });
   expect(deleteLocalFiles).not.toHaveBeenCalled();
+});
+
+it('measures the same formatted note as the renderer without creating files', async () => {
+  mockCountLines.mockResolvedValueOnce(3);
+  expect(await countPhotoStampNoteLines('  Draft note  ')).toBe(3);
+  expect(mockCountLines).toHaveBeenCalledWith('Note: Draft note', expect.anything());
+  expect(mockRender).not.toHaveBeenCalled();
+  expect(keepCaptureFile).not.toHaveBeenCalled();
 });
 
 it('does no device work on older images or an already current stamp', async () => {

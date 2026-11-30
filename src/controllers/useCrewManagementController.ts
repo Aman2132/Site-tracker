@@ -4,7 +4,7 @@ import { logAdminAction } from '@/api/adminAuditApi';
 import { logEvent } from '@/api/eventsApi';
 import { updatePersonProfile } from '@/api/peopleApi';
 import { HAS_FIREBASE_CONFIG } from '@/constants/config';
-import { useCrewTrackingController } from '@/controllers/useCrewTrackingController';
+import { refreshCrewProfiles, useCrewTrackingController } from '@/controllers/useCrewTrackingController';
 import { useSiteNamesController } from '@/controllers/useSiteNamesController';
 import { openInMaps } from '@/services/linkingService';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -34,6 +34,22 @@ export function useCrewManagementController() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshError(null);
+    try {
+      await refreshCrewProfiles();
+    } catch (error) {
+      console.warn('[crew] refresh failed', error);
+      setRefreshError("Couldn't refresh the crew. Check your connection and try again.");
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshing]);
 
   const crew = useMemo(() => [...people].sort(byActiveThenName), [people]);
   const siteNames = useSiteNamesController(people.map(person => person.siteId));
@@ -109,6 +125,9 @@ export function useCrewManagementController() {
   return {
     crew,
     loaded,
+    refresh,
+    refreshing,
+    refreshError,
     subtitleOf,
     /** Last known position in the phone's maps app; nothing for someone who never reported one. */
     openInMaps: (person: Person) =>

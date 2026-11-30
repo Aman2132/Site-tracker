@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -22,8 +23,10 @@ import { usePhotoStore } from '@/store/usePhotoStore';
 export default function QueueScreen() {
   const { photos, pendingCount, syncNow, syncOne, syncing, syncError, syncStatus } =
     usePhotoQueueController();
-  const { sharedNote, sharedInventoryId, visible, linkable, openNote, closeNote, saveNote } =
-    usePhotoNoteController();
+  const { sharedInventoryId, visible, linkable, openNote, closeNote, saveNote } =
+    usePhotoNoteController({ inventoryOnly: true });
+  const isFocused = useIsFocused();
+  useFocusEffect(useCallback(() => closeNote, [closeNote]));
   const loaded = usePhotoStore(state => state.loaded);
   const insets = useSafeAreaInsets();
   const filters = usePhotoFilterController(photos);
@@ -90,7 +93,7 @@ export default function QueueScreen() {
             photo={item}
             status={syncStatus[item.id]}
             onSync={() => syncOne(item.id)}
-            onEditNote={() => openNote(item.id)}
+            onLinkItem={() => openNote(item.id)}
             onOpen={() => setOpenId(item.id)}
           />
         )}
@@ -107,8 +110,9 @@ export default function QueueScreen() {
         }
       />
       <PhotoNoteSheet
-        visible={visible}
-        note={sharedNote}
+        visible={isFocused && visible}
+        note=""
+        inventoryOnly
         inventoryId={sharedInventoryId}
         items={linkable}
         onSave={saveNote}

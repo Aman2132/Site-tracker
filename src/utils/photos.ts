@@ -4,7 +4,7 @@ import { DeletedPhoto, Photo } from '@/types/domain';
 /**
  * Local capture ids carry their capture time plus a random suffix — two
  * captures inside the same millisecond would otherwise collide and overwrite
- * each other's file and Supabase Storage path.
+ * each other's file and storage path.
  */
 export function newLocalPhotoId(
   takenAt: number,
@@ -34,11 +34,6 @@ export function countBySite(photos: Photo[]): Map<string | undefined, number> {
   const counts = new Map<string | undefined, number>();
   for (const photo of photos) counts.set(photo.siteId, (counts.get(photo.siteId) ?? 0) + 1);
   return counts;
-}
-
-/** A note as stored: trimmed and capped. Empty means "no note". */
-export function cleanNote(input: string, maxChars: number): string {
-  return input.trim().slice(0, maxChars).trim();
 }
 
 /**

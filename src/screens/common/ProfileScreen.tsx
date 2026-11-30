@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -13,8 +13,9 @@ import { hasOwnerAccess, roleLabel } from '@/utils/roles';
 
 /** Profile tab, for owners and workers: their own name and photo, account details, sign out. */
 export default function ProfileScreen() {
-  const { profile, email, saving, error, saveName, changeAvatar, removeAvatar, settings } =
-    useProfileController();
+  const {
+    profile, email: signInEmail, saving, refreshing, refresh, error, saveName, changeAvatar, removeAvatar, settings,
+  } = useProfileController();
   const insets = useSafeAreaInsets();
   const [name, setName] = useState(profile?.name ?? '');
   useEffect(() => setName(profile?.name ?? ''), [profile?.name]);
@@ -23,9 +24,10 @@ export default function ProfileScreen() {
   const isOwner = hasOwnerAccess(profile.appRole);
   const accent = isOwner ? colors.primary : colors.worker;
   const nameChanged = name.trim().length > 0 && name.trim() !== profile.name;
-  // Phone and team are set by the admin when they invite someone; self-signed-up accounts have neither.
+  const email = profile.email || signInEmail;
   const details: [label: string, value: string][] = [
     ['Email', email ?? '—'],
+    ...(signInEmail && signInEmail !== email ? [['Sign-in email', signInEmail] as [string, string]] : []),
     ...(profile.phone ? [['Phone', profile.phone] as [string, string]] : []),
     ['Job title', profile.role],
     ...(profile.team ? [['Team', profile.team] as [string, string]] : []),
@@ -41,6 +43,7 @@ export default function ProfileScreen() {
       ]}
       bottomOffset={KEYBOARD.formBottomOffset}
       keyboardShouldPersistTaps="handled"
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} colors={[accent]} />}
     >
       <Text style={styles.title}>Profile</Text>
 
@@ -80,7 +83,7 @@ export default function ProfileScreen() {
       </View>
 
       {saving && <ActivityIndicator color={accent} />}
-      {error && <Text style={styles.error}>{error}</Text>}
+      {error && <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text>}
 
       <View style={[styles.card, shadow.sm]}>
         {details.map(([label, value], index) => (
