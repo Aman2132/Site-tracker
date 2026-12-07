@@ -55,6 +55,44 @@ export function stopCrewSubscription(): void {
   crewSubscriptionWired = false;
 }
 
+const REFRESH_TIMEOUT_MS = 5000;
+
+/**
+ * Re-subscribes to the live crew roster + RTDB positions and resolves once the
+ * first fresh snapshot arrives (or on error / 5s offline safety timeout).
+ */
+export function refreshCrewSubscription(): Promise<void> {
+  if (!HAS_FIREBASE_CONFIG) {
+    receiveCrew(SEED_PEOPLE);
+    return Promise.resolve();
+  }
+  stopCrewSubscription();
+  crewSubscriptionWired = true;
+  return new Promise(resolve => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve();
+    };
+    timer = setTimeout(settle, REFRESH_TIMEOUT_MS);
+    unsubscribeCrew = subscribeToCrew(
+      people => {
+        receiveCrew(people);
+        settle();
+      },
+      error => {
+        console.warn('[crew] live roster stopped —', error.message);
+        unsubscribeCrew = null;
+        crewSubscriptionWired = false;
+        settle();
+      }
+    );
+  });
+}
+
 export function useCrewTrackingController() {
   const people = useCrewStore(state => state.people);
   const trails = useCrewStore(state => state.trails);

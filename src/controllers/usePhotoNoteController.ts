@@ -11,6 +11,7 @@ import { useInventoryStore } from '@/store/useInventoryStore';
 import { usePhotoStore } from '@/store/usePhotoStore';
 import { linkableEntries, usageProblem } from '@/utils/inventory';
 import { cleanNote, sharedValue } from '@/utils/photos';
+import { canManageInventoryInApp } from '@/utils/roles';
 
 /**
  * The photo details sheet's state (note + optional inventory entry it is proof
@@ -22,7 +23,9 @@ export function usePhotoNoteController() {
   const editingIds = usePhotoStore(state => state.noteEditingIds);
   const photos = usePhotoStore(state => state.photos);
   const setNoteEditingIds = usePhotoStore(state => state.setNoteEditingIds);
-  const myId = useAuthStore(state => state.profile?.id);
+  const profile = useAuthStore(state => state.profile);
+  const myId = profile?.id;
+  const canManageInventory = canManageInventoryInApp(profile?.appRole);
   const entries = useInventoryStore(state => state.entries);
   useSiteInventoryFeed();
 
@@ -32,11 +35,11 @@ export function usePhotoNoteController() {
     [photos, editingIds]
   );
 
-  /** Only my own deliveries at the photos' site can take them as proof (any site when they differ). */
+  /** Only supervisors may link deliveries as proof or log inventory usage from a photo. */
   const linkable = useMemo(() => {
-    if (!editing.length || !myId) return [];
+    if (!editing.length || !myId || !canManageInventory) return [];
     return linkableEntries(entries, myId, sharedValue(editing.map(photo => photo.siteId)) || undefined);
-  }, [entries, myId, editing]);
+  }, [entries, myId, canManageInventory, editing]);
 
   const openNote = useCallback(
     (ids: string | string[]) => {
@@ -70,6 +73,7 @@ export function usePhotoNoteController() {
     // A photo note may be longer than a usage note is allowed to be; the usage log keeps the start.
     const usageNote = (note || 'Photo proof').slice(0, INVENTORY.maxNoteChars);
     if (used != null) {
+      if (!canManageInventory) return 'Only supervisors can update inventory.';
       if (!entry) return 'That item is not available any more.';
       const problem = usageProblem(entry, used, usageNote, INVENTORY.maxNoteChars);
       if (problem) return problem;
@@ -93,13 +97,13 @@ export function usePhotoNoteController() {
       }
     }
     // Not awaited: offline, Firestore only resolves once the server has it; the sheet shouldn't hang.
-    if (used != null && entry) {
-      logInventoryUsage(entry.id, used, usageNote).catch(error =>
+    if (used != null && entry && profile) {
+      logInventoryUsage(entry.id, used, usageNote, { id: profile.id, name: profile.name }).catch(error =>
         console.warn('[inventory] usage from photo failed —', error)
       );
     }
     return null;
-  }, []);
+  }, [canManageInventory, profile]);
 
   return {
     editing,

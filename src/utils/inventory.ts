@@ -1,4 +1,4 @@
-import { InventoryDraft, InventoryEntry } from '@/types/domain';
+import { InventoryDraft, InventoryEntry, SiteInventoryAllocation } from '@/types/domain';
 
 /** Trims and collapses inner whitespace, so "  Cement   bag " and "Cement bag" are the same item. */
 export function cleanText(text: string): string {
@@ -151,4 +151,59 @@ export function linkableEntries(
     .filter(e => e.personId === personId && !e.pending && !isUsedUp(e) && (!siteId || e.siteId === siteId))
     .sort((a, b) => b.receivedAt - a.receivedAt)
     .slice(0, limit);
+}
+
+/** Remaining unconsumed quantity of a site allocation (never below 0). */
+export function allocationRemaining(
+  allocation: Pick<SiteInventoryAllocation, 'quantity' | 'usedQuantity'>
+): number {
+  return Math.max(0, allocation.quantity - allocation.usedQuantity);
+}
+
+/** Signed remaining balance of a site allocation (negative when usage exceeds allocated). */
+export function allocationBalance(
+  allocation: Pick<SiteInventoryAllocation, 'quantity' | 'usedQuantity'>
+): number {
+  return Math.round((allocation.quantity - allocation.usedQuantity) * 1000) / 1000;
+}
+
+/** 0–1 share of a site allocation already used. */
+export function allocationUsedShare(
+  allocation: Pick<SiteInventoryAllocation, 'quantity' | 'usedQuantity'>
+): number {
+  return allocation.quantity > 0 ? Math.min(1, allocation.usedQuantity / allocation.quantity) : 0;
+}
+
+/** True when a site allocation has no remaining stock (allowing for floating-point rounding). */
+export function isAllocationDepleted(
+  allocation: Pick<SiteInventoryAllocation, 'quantity' | 'usedQuantity'>
+): boolean {
+  return allocation.usedQuantity >= allocation.quantity - 1e-9;
+}
+
+/** Validation message for recording usage against a site allocation, or null if valid. */
+export function allocationUsageProblem(
+  _allocation: Pick<SiteInventoryAllocation, 'quantity' | 'usedQuantity' | 'unit'>,
+  quantity: number,
+  note: string,
+  maxNoteChars: number
+): string | null {
+  if (!Number.isFinite(quantity) || quantity <= 0) return 'Enter how much was used (a number above 0).';
+  if (note.trim().length > maxNoteChars) return 'Note is too long.';
+  return null;
+}
+
+/** Validation message when a supervisor edits an allocation's used total or note, or null if valid. */
+export function allocationEditProblem(
+  allocation: Pick<SiteInventoryAllocation, 'quantity' | 'unit'>,
+  nextUsedQuantity: number,
+  note: string,
+  maxNoteChars: number
+): string | null {
+  if (!Number.isFinite(nextUsedQuantity) || nextUsedQuantity < 0) return 'Used quantity must be 0 or more.';
+  if (nextUsedQuantity > allocation.quantity + 1e-9) {
+    return `Used cannot exceed allocated (${formatQuantity(allocation.quantity)} ${allocation.unit}).`;
+  }
+  if (note.trim().length > maxNoteChars) return 'Note is too long.';
+  return null;
 }

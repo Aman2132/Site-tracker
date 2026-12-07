@@ -100,6 +100,8 @@ export function useOwnerPhotosController() {
     syncNow: queue.syncNow,
     syncing: queue.syncing,
     syncError: queue.syncError,
+    refreshing: queue.refreshing,
+    refresh: queue.refresh,
     sections,
     filters,
     people,

@@ -14,7 +14,7 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 
 import { INVENTORY } from '@/constants/config';
 import { colors, fontFamily, radius, spacing, typography } from '@/constants/theme';
-import { InventoryDraft, Site } from '@/types/domain';
+import { InventoryDraft, InventoryEntry, Site } from '@/types/domain';
 import { formatQuantity, ItemSuggestion, packTotal, parseQuantity } from '@/utils/inventory';
 
 const OTHER = 'Other…';
@@ -25,10 +25,12 @@ interface InventoryEntrySheetProps {
   defaultSiteId: string;
   /** Pre-fills name + unit ("+ again" on a past entry). */
   preset?: ItemSuggestion;
+  /** When set, edits this existing delivery entry instead of creating a new one. */
+  editing?: InventoryEntry;
   suggest: (typed: string) => ItemSuggestion[];
   unitFor: (name: string) => string | undefined;
   /** Resolves with what's wrong, or null when saved. */
-  onSave: (draft: InventoryDraft) => Promise<string | null>;
+  onSave: (draft: InventoryDraft, usedQuantity?: number) => Promise<string | null>;
   onClose: () => void;
 }
 
@@ -45,6 +47,7 @@ export default function InventoryEntrySheet({
   sites,
   defaultSiteId,
   preset,
+  editing,
   suggest,
   unitFor,
   onSave,
@@ -53,6 +56,7 @@ export default function InventoryEntrySheet({
   const [siteId, setSiteId] = useState(defaultSiteId);
   const [name, setName] = useState('');
   const [quantity, setQuantity] = useState('');
+  const [used, setUsed] = useState('0');
   /** "5 pieces of 5 m" instead of a plain total. */
   const [byPieces, setByPieces] = useState(false);
   const [pieces, setPieces] = useState('');
@@ -71,13 +75,14 @@ export default function InventoryEntrySheet({
   };
 
   const reset = (keepSaved: boolean) => {
-    setName(preset?.name ?? '');
-    pickUnit(preset?.unit ?? '');
-    setQuantity('');
-    setByPieces(false);
-    setPieces('');
-    setEach('');
-    setNote('');
+    setName(editing?.name ?? preset?.name ?? '');
+    pickUnit(editing?.unit ?? preset?.unit ?? '');
+    setQuantity(editing ? formatQuantity(editing.quantity) : '');
+    setUsed(editing ? formatQuantity(editing.usedQuantity ?? 0) : '0');
+    setByPieces(Boolean(editing?.packCount && editing?.packSize));
+    setPieces(editing?.packCount ? formatQuantity(editing.packCount) : '');
+    setEach(editing?.packSize ? formatQuantity(editing.packSize) : '');
+    setNote(editing?.note ?? '');
     setError(null);
     if (!keepSaved) setSaved(null);
   };
@@ -85,10 +90,10 @@ export default function InventoryEntrySheet({
   // Fresh form each time the sheet opens.
   useEffect(() => {
     if (!visible) return;
-    setSiteId(defaultSiteId);
+    setSiteId(editing?.siteId ?? defaultSiteId);
     reset(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on open
-  }, [visible]);
+  }, [visible, editing?.id]);
 
   useEffect(() => {
     if (!visible) return;
@@ -123,8 +128,18 @@ export default function InventoryEntrySheet({
       byPieces && pieceCount != null && pieceSize != null
         ? { packCount: pieceCount, packSize: pieceSize }
         : {};
+    let usedValue: number | undefined;
+    if (editing) {
+      const normalized = used.trim().replace(',', '.');
+      const parsedUsed = Number(normalized || '0');
+      if (!/^\d*\.?\d+$/.test(normalized || '0') || !Number.isFinite(parsedUsed) || parsedUsed < 0) {
+        setError('Used quantity must be 0 or more.');
+        return;
+      }
+      usedValue = parsedUsed;
+    }
     setBusy(true);
-    const problem = await onSave({ siteId, name, quantity: amount, unit, note, ...pack });
+    const problem = await onSave({ siteId, name, quantity: amount, unit, note, ...pack }, usedValue);
     setBusy(false);
     if (problem) {
       setError(problem);
@@ -147,7 +162,7 @@ export default function InventoryEntrySheet({
       <View style={styles.sheet}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
           <View style={styles.titleRow}>
-            <Text style={styles.title}>Received at site</Text>
+            <Text style={styles.title}>{editing ? 'Edit inventory entry' : 'Received at site'}</Text>
             <TouchableOpacity onPress={onClose} hitSlop={12} accessibilityLabel="Close">
               <Ionicons name="close" size={22} color={colors.textMuted} />
             </TouchableOpacity>
@@ -297,6 +312,24 @@ export default function InventoryEntrySheet({
             />
           )}
 
+          {editing && (
+            <>
+              <Text style={styles.label}>USED SO FAR ({unit || editing.unit})</Text>
+              <TextInput
+                style={styles.input}
+                value={used}
+                onChangeText={text => {
+                  setUsed(text);
+                  setError(null);
+                }}
+                placeholder="0"
+                placeholderTextColor={colors.textFaint}
+                keyboardType="decimal-pad"
+                maxLength={12}
+              />
+            </>
+          )}
+
           <Text style={styles.label}>NOTE (OPTIONAL)</Text>
           <TextInput
             style={[styles.input, styles.note]}
@@ -311,21 +344,23 @@ export default function InventoryEntrySheet({
           {error && <Text style={styles.error}>{error}</Text>}
 
           <View style={styles.actions}>
-            <TouchableOpacity
-              style={[styles.button, styles.secondary]}
-              onPress={() => save(true)}
-              disabled={busy}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.secondaryText}>Save & add another</Text>
-            </TouchableOpacity>
+            {!editing && (
+              <TouchableOpacity
+                style={[styles.button, styles.secondary]}
+                onPress={() => save(true)}
+                disabled={busy}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.secondaryText}>Save & add another</Text>
+              </TouchableOpacity>
+            )}
             <TouchableOpacity
               style={[styles.button, styles.primary]}
               onPress={() => save(false)}
               disabled={busy}
               activeOpacity={0.85}
             >
-              <Text style={styles.primaryText}>Save</Text>
+              <Text style={styles.primaryText}>{editing ? 'Save changes' : 'Save'}</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>

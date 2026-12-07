@@ -5,26 +5,35 @@ import {
   createInventoryEntry,
   inventoryEntryExists,
   logInventoryUsage,
-  newInventoryId,
+  recordSiteAllocationUsage,
+  subscribeToSiteAllocations,
   subscribeToSiteInventory,
+  updateLegacyInventoryBySupervisor,
+  updateSiteAllocationBySupervisor,
 } from '@/api/inventoryApi';
 import { fetchPersonProfile } from '@/api/peopleApi';
 import { fetchSitesByIds } from '@/api/sitesApi';
 import { HAS_FIREBASE_CONFIG, INVENTORY } from '@/constants/config';
+import { refreshOwnProfile } from '@/controllers/refreshOwnProfile';
+import { usePullToRefresh } from '@/controllers/usePullToRefresh';
 import { loadOutbox, saveOutbox } from '@/services/inventoryOutbox';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useInventoryStore } from '@/store/useInventoryStore';
 import { useShiftStore } from '@/store/useShiftStore';
-import { InventoryDraft, InventoryEntry } from '@/types/domain';
+import { InventoryDraft, InventoryEntry, SiteInventoryAllocation } from '@/types/domain';
 import {
+  allocationEditProblem,
+  allocationUsageProblem,
   cleanText,
   draftProblem,
+  isAllocationDepleted,
   isUsedUp,
   itemSuggestions,
   lastUnitFor,
   mergeInventory,
   usageProblem,
 } from '@/utils/inventory';
+import { canManageInventoryInApp } from '@/utils/roles';
 
 /** Entries handed to Firestore this app run; shared so two screens never send one twice. */
 const inFlight = new Set<string>();
@@ -39,7 +48,7 @@ async function dropFromOutbox(personId: string, id: string) {
  * Sends one saved entry. A fresh one goes straight to Firestore (it shows at
  * once, marked pending, and lands when there's signal). One left over from an
  * earlier app run is checked first: it may have reached the server before the
- * app closed, and the crew may not overwrite an existing entry.
+ * app closed.
  */
 async function send(personId: string, entry: InventoryEntry, fresh: boolean): Promise<string | null> {
   if (inFlight.has(entry.id)) return null;
@@ -57,25 +66,28 @@ async function send(personId: string, entry: InventoryEntry, fresh: boolean): Pr
 }
 
 /**
- * Keeps the inventory store live with everything received/used at my sites
- * (not just my own entries), so site-mates can see — but not touch — each
- * other's deliveries. Used by the Items tab and the photo details sheet.
+ * Keeps the inventory store live with site stock allocations (`siteInventory`)
+ * and legacy deliveries (`inventory`) for supervisors only. Plain crew (`worker`)
+ * never subscribe to inventory collections.
  */
-export function useSiteInventoryFeed() {
+export function useSiteInventoryFeed(refreshNonce = 0) {
   const profile = useAuthStore(state => state.profile);
   const personId = profile?.id;
-  // Prefer the freshly fetched site list (Home refreshes it): the rules check the
-  // server's siteIds, and one stale id would make Firestore reject the whole query.
+  const canManage = canManageInventoryInApp(profile?.appRole);
   const freshSites = useShiftStore(state => state.sites);
   const siteIds = freshSites.length ? freshSites.map(site => site.id) : (profile?.siteIds ?? []);
   const siteIdsKey = siteIds.join(',');
+
   useEffect(() => {
-    if (!personId || !HAS_FIREBASE_CONFIG || siteIds.length === 0) {
+    if (!personId || !canManage || !HAS_FIREBASE_CONFIG || siteIds.length === 0) {
       useInventoryStore.getState().setEntries([]);
       useInventoryStore.getState().setLoaded(true);
+      useInventoryStore.getState().setAllocations([]);
+      useInventoryStore.getState().setAllocationsLoaded(true);
       return;
     }
-    return subscribeToSiteInventory(
+
+    const unsubEntries = subscribeToSiteInventory(
       siteIds,
       list => {
         useInventoryStore.getState().setEntries(list);
@@ -86,46 +98,80 @@ export function useSiteInventoryFeed() {
         useInventoryStore.getState().setLoaded(true);
       }
     );
+
+    const unsubAllocations = subscribeToSiteAllocations(
+      siteIds,
+      list => {
+        useInventoryStore.getState().setAllocations(list);
+        useInventoryStore.getState().setAllocationsLoaded(true);
+      },
+      error => {
+        console.warn('[inventory] site allocations stopped —', error);
+        useInventoryStore.getState().setAllocationsLoaded(true);
+      }
+    );
+
+    return () => {
+      unsubEntries();
+      unsubAllocations();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- siteIdsKey stands in for siteIds
-  }, [personId, siteIdsKey]);
+  }, [personId, canManage, siteIdsKey, refreshNonce]);
 }
 
 /**
- * Items tab: what this person has logged as received, live (owner edits
- * included), plus adding new entries. Entries are kept on the phone until the
- * server confirms them, so nothing typed without signal is lost.
+ * Supervisor Inventory tab controller: manages project-allocated site stock
+ * (`siteInventory`) and legacy delivery entries (`inventory`). Plain workers
+ * receive `canManage: false` and cannot read or mutate inventory.
  */
 export function useInventoryController() {
   const profile = useAuthStore(state => state.profile);
   const personId = profile?.id;
+  const canManage = canManageInventoryInApp(profile?.appRole);
   const entries = useInventoryStore(state => state.entries);
   const outbox = useInventoryStore(state => state.outbox);
   const loaded = useInventoryStore(state => state.loaded);
+  const allocations = useInventoryStore(state => state.allocations);
+  const allocationsLoaded = useInventoryStore(state => state.allocationsLoaded);
   const sites = useShiftStore(state => state.sites);
-  const activeSiteId = useShiftStore(state => state.active?.siteId);
+  const activeShift = useShiftStore(state => state.active);
+  const activeSiteId = activeShift?.siteId;
+  const checkedInSiteId = activeShift && !activeShift.paused ? activeShift.siteId : null;
+  const isShiftPaused = Boolean(activeShift?.paused);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [refreshNonce, setRefreshNonce] = useState(0);
 
   const flush = useCallback(async () => {
-    if (!personId || !HAS_FIREBASE_CONFIG) return;
+    if (!personId || !canManage || !HAS_FIREBASE_CONFIG) return;
     const results = await Promise.all(
       useInventoryStore.getState().outbox.map(entry => send(personId, entry, false))
     );
     setSyncError(results.find(Boolean) ?? null);
-  }, [personId]);
+  }, [personId, canManage]);
 
-  useSiteInventoryFeed();
+  useSiteInventoryFeed(refreshNonce);
 
-  // Pick up anything saved but unsent from an earlier run, then send it.
+  const refreshWork = useCallback(async () => {
+    const fresh = await refreshOwnProfile();
+    if (fresh && HAS_FIREBASE_CONFIG) {
+      await fetchSitesByIds(fresh.siteIds ?? [])
+        .then(list => useShiftStore.getState().setSites(list))
+        .catch(error => console.warn('[inventory] load sites failed —', error));
+    }
+    await flush();
+    setRefreshNonce(n => n + 1);
+  }, [flush]);
+  const { refreshing, onRefresh } = usePullToRefresh(refreshWork);
+
   useEffect(() => {
-    if (!personId) return;
+    if (!personId || !canManage) return;
     loadOutbox(personId).then(saved => {
       useInventoryStore.getState().setOutbox(saved);
       flush();
     });
-  }, [personId, flush]);
+  }, [personId, canManage, flush]);
 
-  // While anything waits, keep retrying, and retry when the app comes back to the front.
-  const waiting = outbox.length > 0;
+  const waiting = outbox.length > 0 && canManage;
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(flush, INVENTORY.retryMs);
@@ -136,7 +182,6 @@ export function useInventoryController() {
     };
   }, [waiting, flush]);
 
-  // The Home tab normally loads my sites; this covers opening Items first.
   useEffect(() => {
     if (!personId || sites.length || !HAS_FIREBASE_CONFIG) return;
     fetchPersonProfile(personId)
@@ -146,41 +191,68 @@ export function useInventoryController() {
   }, [personId, sites.length]);
 
   const items = useMemo(() => mergeInventory(entries, outbox), [entries, outbox]);
-  /** For the list: still-in-use first, finished ones at the bottom (stable, so newest first within each). */
   const listed = useMemo(
     () => [...items].sort((a, b) => Number(isUsedUp(a)) - Number(isUsedUp(b))),
     [items]
   );
   const siteNames = useMemo(() => Object.fromEntries(sites.map(s => [s.id, s.name])), [sites]);
+  const checkedInSiteName = checkedInSiteId
+    ? (siteNames[checkedInSiteId] ?? activeShift?.siteName ?? 'Current site')
+    : null;
+  const listedAllocations = useMemo(
+    () =>
+      checkedInSiteId
+        ? allocations
+            .filter(a => a.siteId === checkedInSiteId)
+            .sort(
+              (a, b) =>
+                Number(isAllocationDepleted(a) && a.usedQuantity <= a.quantity + 1e-9) -
+                  Number(isAllocationDepleted(b) && b.usedQuantity <= b.quantity + 1e-9) ||
+                b.allocatedAt - a.allocatedAt
+            )
+        : [],
+    [allocations, checkedInSiteId]
+  );
 
-  /** Saves one item; resolves with what's wrong, or null when it was saved. */
   const add = useCallback(
-    async (draft: InventoryDraft): Promise<string | null> => {
+    async (): Promise<string | null> =>
+      'New stock must be added by an admin from the dashboard.',
+    []
+  );
+
+  const editEntry = useCallback(
+    async (entry: InventoryEntry, draft: InventoryDraft, usedQuantity: number): Promise<string | null> => {
       if (!profile) return 'Sign in again.';
+      if (!canManage) return 'Only supervisors can update inventory.';
+      if (entry.pending) return 'Still sending this item — try again once it has synced.';
       const problem = draftProblem(draft, INVENTORY);
       if (problem) return problem;
-      const note = draft.note?.trim();
-      const entry: InventoryEntry = {
-        id: newInventoryId(),
-        personId: profile.id,
-        personName: profile.name,
-        siteId: draft.siteId,
-        name: cleanText(draft.name),
-        quantity: draft.quantity,
-        unit: cleanText(draft.unit),
-        ...(draft.packCount && draft.packSize
-          ? { packCount: draft.packCount, packSize: draft.packSize }
-          : {}),
-        ...(note ? { note } : {}),
-        receivedAt: Date.now(),
-      };
-      const next = [...useInventoryStore.getState().outbox, entry];
-      useInventoryStore.getState().setOutbox(next);
-      await saveOutbox(profile.id, next);
-      if (HAS_FIREBASE_CONFIG) send(profile.id, entry, true).then(setSyncError);
-      return null;
+      if (!Number.isFinite(usedQuantity) || usedQuantity < 0) {
+        return 'Used quantity must be 0 or more.';
+      }
+      if (!HAS_FIREBASE_CONFIG) return 'Connect Firebase to edit entries.';
+      try {
+        await updateLegacyInventoryBySupervisor(
+          entry.id,
+          {
+            siteId: draft.siteId,
+            name: cleanText(draft.name),
+            quantity: draft.quantity,
+            unit: cleanText(draft.unit),
+            usedQuantity,
+            note: draft.note,
+            packCount: draft.packCount,
+            packSize: draft.packSize,
+          },
+          { id: profile.id, name: profile.name }
+        );
+        return null;
+      } catch (error) {
+        console.warn('[inventory] edit failed —', error);
+        return error instanceof Error ? error.message : 'Could not save changes.';
+      }
     },
-    [profile]
+    [profile, canManage]
   );
 
   const suggest = useCallback(
@@ -189,40 +261,109 @@ export function useInventoryController() {
   );
   const unitFor = useCallback((name: string) => lastUnitFor(items, name), [items]);
 
-  /** Only the entry's own creator may log usage against it — everyone else just reads it. */
-  const canLogUsage = useCallback((entry: InventoryEntry) => entry.personId === personId, [personId]);
+  /** Only supervisors may log usage or edit deliveries at their sites. */
+  const canLogUsage = useCallback(() => canManage, [canManage]);
+  const canEditEntry = useCallback(
+    (entry: InventoryEntry) => canManage && !entry.pending,
+    [canManage]
+  );
 
-  /** Resolves with what's wrong, or null when it was logged. A pending (not-yet-synced) entry can't take usage yet. */
   const logUsage = useCallback(
     async (entry: InventoryEntry, quantity: number, note: string): Promise<string | null> => {
-      if (!canLogUsage(entry)) return 'Only who logged this item can log how much was used.';
+      if (!profile || !canManage) return 'Only supervisors can update inventory.';
       if (entry.pending) return 'Still sending this item — try again once it has synced.';
       const problem = usageProblem(entry, quantity, note, INVENTORY.maxNoteChars);
       if (problem) return problem;
       try {
-        await logInventoryUsage(entry.id, quantity, note);
+        await logInventoryUsage(entry.id, quantity, note, { id: profile.id, name: profile.name });
         return null;
       } catch (error) {
         console.warn('[inventory] log usage failed —', error);
         return error instanceof Error ? error.message : 'Could not save that.';
       }
     },
-    [canLogUsage]
+    [profile, canManage]
+  );
+
+  const logAllocationUsage = useCallback(
+    async (
+      allocation: SiteInventoryAllocation,
+      quantity: number,
+      note: string
+    ): Promise<string | null> => {
+      if (!profile || !canManage) return 'Only supervisors can update inventory.';
+      if (!checkedInSiteId || allocation.siteId !== checkedInSiteId) {
+        return "Check in on this site to update the site's inventory details.";
+      }
+      const problem = allocationUsageProblem(allocation, quantity, note, INVENTORY.maxNoteChars);
+      if (problem) return problem;
+      if (!HAS_FIREBASE_CONFIG) return 'Connect Firebase to record site usage.';
+      try {
+        await recordSiteAllocationUsage(allocation.id, quantity, note, {
+          id: profile.id,
+          name: profile.name,
+        });
+        return null;
+      } catch (error) {
+        console.warn('[inventory] allocation usage failed —', error);
+        return error instanceof Error ? error.message : 'Could not save usage.';
+      }
+    },
+    [profile, canManage, checkedInSiteId]
+  );
+
+  const editAllocation = useCallback(
+    async (
+      allocation: SiteInventoryAllocation,
+      nextUsedQuantity: number,
+      note: string
+    ): Promise<string | null> => {
+      if (!profile || !canManage) return 'Only supervisors can update inventory.';
+      const problem = allocationEditProblem(
+        allocation,
+        nextUsedQuantity,
+        note,
+        INVENTORY.maxNoteChars
+      );
+      if (problem) return problem;
+      if (!HAS_FIREBASE_CONFIG) return 'Connect Firebase to update site stock.';
+      try {
+        await updateSiteAllocationBySupervisor(allocation.id, nextUsedQuantity, note, {
+          id: profile.id,
+          name: profile.name,
+        });
+        return null;
+      } catch (error) {
+        console.warn('[inventory] allocation edit failed —', error);
+        return error instanceof Error ? error.message : 'Could not save changes.';
+      }
+    },
+    [profile, canManage]
   );
 
   return {
+    canManage,
     items: listed,
-    loaded,
+    allocations: listedAllocations,
+    loaded: loaded && allocationsLoaded,
     sites,
     siteNames,
-    /** The site I'm checked in at, else my only site, else none (the sheet asks). */
+    checkedInSiteId,
+    checkedInSiteName,
+    isShiftPaused,
     defaultSiteId: activeSiteId ?? (sites.length === 1 ? sites[0].id : ''),
     waitingCount: items.filter(e => e.pending).length,
     syncError,
     canLogUsage,
+    canEditEntry,
     logUsage,
+    logAllocationUsage,
+    editAllocation,
+    editEntry,
     add,
     suggest,
     unitFor,
+    refreshing,
+    refresh: onRefresh,
   };
 }

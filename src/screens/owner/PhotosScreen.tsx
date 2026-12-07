@@ -1,6 +1,6 @@
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import React, { useEffect } from 'react';
-import { SectionList, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
 
 import EmptyState from '@/components/common/EmptyState';
 import FilterSheet from '@/components/common/FilterSheet';
@@ -77,7 +77,15 @@ export default function PhotosScreen() {
       <SectionList
         sections={photos.sections}
         keyExtractor={row => row[0].id}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, photos.sections.length === 0 && styles.emptyList]}
+        refreshControl={
+          <RefreshControl
+            refreshing={photos.refreshing}
+            onRefresh={photos.refresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
         stickySectionHeadersEnabled={false}
         renderSectionHeader={({ section }) => <Text style={styles.dayHeader}>{section.title}</Text>}
         renderItem={({ item: row }) => (
@@ -111,6 +119,7 @@ export default function PhotosScreen() {
 
 const styles = StyleSheet.create({
   list: { padding: spacing.sm, paddingBottom: spacing.xl },
+  emptyList: { flexGrow: 1 },
   row: { flexDirection: 'row' },
   dayHeader: {
     fontFamily: fontFamily.bold,

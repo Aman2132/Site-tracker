@@ -11,7 +11,7 @@ import { loadShift, saveShift } from '@/services/shiftStorage';
 import { startSharing, stopSharing } from '@/services/sharingService';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useShiftStore } from '@/store/useShiftStore';
-import { ActiveShift, Site } from '@/types/domain';
+import { ActiveShift, PersonProfile, Site } from '@/types/domain';
 
 const warn = (what: string) => (error: unknown) => console.warn(`[shift] ${what} —`, error);
 
@@ -160,23 +160,36 @@ export function useShiftController() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const refreshSites = useCallback(async () => {
-    if (!personId) return;
-    setLoadingSites(true);
-    try {
-      if (!HAS_FIREBASE_CONFIG) {
-        useShiftStore.getState().setSites(DEMO_SITES);
-        return;
+  const refreshSitesWithProfile = useCallback(
+    async (prefetched?: PersonProfile | null) => {
+      if (!personId) return;
+      setLoadingSites(true);
+      try {
+        if (!HAS_FIREBASE_CONFIG) {
+          useShiftStore.getState().setSites(DEMO_SITES);
+          return;
+        }
+        // A fresh read, not the profile from sign-in: the admin may have assigned sites since.
+        let profile = prefetched;
+        if (profile === undefined) {
+          profile = await fetchPersonProfile(personId);
+          const current = useAuthStore.getState().profile;
+          if (profile && profile.active !== false && current?.id === personId) {
+            useAuthStore.getState().setProfile({ ...current, ...profile });
+          }
+        }
+        if (!profile) return;
+        useShiftStore.getState().setSites(await fetchSitesByIds(profile.siteIds ?? []));
+      } catch (e) {
+        warn('load sites failed')(e);
+      } finally {
+        setLoadingSites(false);
       }
-      // A fresh read, not the profile from sign-in: the admin may have assigned sites since.
-      const profile = await fetchPersonProfile(personId);
-      useShiftStore.getState().setSites(await fetchSitesByIds(profile?.siteIds ?? []));
-    } catch (e) {
-      warn('load sites failed')(e);
-    } finally {
-      setLoadingSites(false);
-    }
-  }, [personId]);
+    },
+    [personId]
+  );
+
+  const refreshSites = useCallback(() => refreshSitesWithProfile(), [refreshSitesWithProfile]);
 
   // Pick the saved shift back up, then (re)start sharing if it was running.
   useEffect(() => {
@@ -226,5 +239,6 @@ export function useShiftController() {
     checkOut,
     togglePause,
     refreshSites,
+    refreshSitesWithProfile,
   };
 }

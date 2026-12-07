@@ -32,6 +32,10 @@ service cloud.firestore {
       return isActive() && me().appRole == 'superadmin';
     }
 
+    function isSupervisor() {
+      return isActive() && me().appRole == 'supervisor';
+    }
+
     // Roster: read by anyone signed in (the crew list + names are shared
     // context). Owner accounts are created by the seed script only.
     //
@@ -75,13 +79,20 @@ service cloud.firestore {
             || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['active']))
         && (resource.data.appRole != 'superadmin' || isSuperadmin()
             || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['active']));
-      // Grant / revoke admin: superadmin only, owner <-> worker only, never on
+      // Grant / revoke supervisor: any owner/superadmin may promote or demote
+      // between worker <-> supervisor on someone else (never touching themselves).
+      allow update: if isOwner()
+        && uid != request.auth.uid
+        && resource.data.appRole in ['worker', 'supervisor']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['appRole'])
+        && request.resource.data.appRole in ['worker', 'supervisor'];
+      // Grant / revoke admin or supervisor: superadmin only, never on
       // themselves and never on another superadmin (that role is console-only).
       allow update: if isSuperadmin()
         && uid != request.auth.uid
-        && resource.data.appRole in ['owner', 'worker']
+        && resource.data.appRole in ['owner', 'supervisor', 'worker']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['appRole'])
-        && request.resource.data.appRole in ['owner', 'worker'];
+        && request.resource.data.appRole in ['owner', 'supervisor', 'worker'];
       allow update: if isActive()
         && request.auth.uid == uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'avatar'])
@@ -241,31 +252,102 @@ service cloud.firestore {
     }
 
     match /inventory/{entryId} {
-      // Any crew assigned to the entry's site may read it — not only who logged it —
-      // so site-mates can see what's been received and used. `resource == null` lets
-      // the phone check whether an entry it saved offline already reached the server.
+      // Only owners and supervisors assigned to the entry's site may read or write
+      // inventory; plain crew (`worker`) have no inventory access.
       allow read: if isOwner()
-        || (signedIn() && (resource == null || resource.data.siteId in me().get('siteIds', [])));
-      allow create: if isActive()
+        || (isSupervisor() && (resource == null || resource.data.siteId in me().get('siteIds', [])));
+      // New stock items are added by admins only; supervisors update existing stock.
+      allow create: if isOwner()
         && request.resource.data.personId == request.auth.uid
-        && (isOwner() || request.resource.data.siteId in me().get('siteIds', []))
         && validInventory(request.resource.data)
-        && request.resource.data.keys().hasOnly(['personId', 'personName', 'siteId', 'name', 'quantity', 'unit', 'packCount', 'packSize', 'note', 'receivedAt', 'createdAt']);
-      // Logging usage: only the person who created the entry, appending exactly one
-      // entry to `usage` each time, with `usedQuantity` kept as its running sum. They
-      // may never touch anything else about the entry — that stays owner-only below.
-      allow update: if isActive()
-        && resource.data.personId == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usage', 'usedQuantity'])
+        && request.resource.data.keys().hasOnly([
+          'personId', 'personName', 'siteId', 'name', 'quantity', 'unit',
+          'packCount', 'packSize', 'note', 'receivedAt', 'createdAt',
+          'supervisorUpdatedAt', 'supervisorUpdatedBy', 'supervisorUpdatedById', 'supervisorUpdateSummary'
+        ]);
+      // Logging usage: supervisor assigned to the entry's site, appending one entry
+      // to `usage` and bumping `usedQuantity`, plus supervisor highlight metadata.
+      allow update: if isSupervisor()
+        && resource.data.siteId in me().get('siteIds', [])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'usage', 'usedQuantity',
+          'supervisorUpdatedAt', 'supervisorUpdatedBy', 'supervisorUpdatedById',
+          'supervisorUpdateSummary', 'supervisorReviewedAt'
+        ])
         && request.resource.data.usage.size() == resource.data.get('usage', []).size() + 1
         && validUsage(request.resource.data.usage)
-        && request.resource.data.usedQuantity == resource.data.get('usedQuantity', 0) + request.resource.data.usage[request.resource.data.usage.size() - 1].quantity;
-      // Admins may correct anything except who logged it and when it arrived:
-      // "logged by" stays the crew member who actually made the entry.
+        && request.resource.data.usedQuantity == resource.data.get('usedQuantity', 0) + request.resource.data.usage[request.resource.data.usage.size() - 1].quantity
+        && request.resource.data.supervisorUpdatedById == request.auth.uid
+        && request.resource.data.supervisorUpdatedAt is number;
+      // Supervisor editing a legacy entry at their assigned site.
+      allow update: if isSupervisor()
+        && resource.data.siteId in me().get('siteIds', [])
+        && validInventory(request.resource.data)
+        && request.resource.data.siteId in me().get('siteIds', [])
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['personId', 'personName', 'receivedAt', 'createdAt'])
+        && request.resource.data.supervisorUpdatedById == request.auth.uid
+        && request.resource.data.supervisorUpdatedAt is number;
+      // Admins may correct anything except who logged it and when it arrived.
       allow update: if isOwner()
         && validInventory(request.resource.data)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['personId', 'personName', 'receivedAt', 'createdAt']);
       allow delete: if isOwner();
+    }
+
+    // Projects: grouped contracts managed from the admin dashboard.
+    match /projects/{projectId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    // Project-level stock pool: admins create/edit/delete; supervisors can read
+    // and have their site usage roll up into `usedQuantity` with highlight metadata.
+    match /projectInventory/{itemId} {
+      allow read: if isOwner() || isSupervisor();
+      allow create, delete: if isOwner();
+      allow update: if isOwner();
+      allow update: if isSupervisor()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'usedQuantity', 'supervisorUpdatedAt', 'supervisorUpdatedBy',
+          'supervisorUpdatedById', 'supervisorUpdateSummary', 'supervisorReviewedAt'
+        ])
+        && request.resource.data.usedQuantity is number
+        && request.resource.data.usedQuantity > resource.data.get('usedQuantity', 0)
+        && request.resource.data.supervisorUpdatedById == request.auth.uid
+        && request.resource.data.supervisorUpdatedAt is number;
+    }
+
+    // Site-level stock allocations: admins create/edit/delete; supervisors at the
+    // site can read and report usage (including over-usage beyond allocated).
+    match /siteInventory/{allocationId} {
+      allow read: if isOwner()
+        || (isSupervisor() && (resource == null || resource.data.siteId in me().get('siteIds', [])));
+      allow create, delete: if isOwner();
+      allow update: if isOwner();
+      allow update: if isSupervisor()
+        && resource.data.siteId in me().get('siteIds', [])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'usedQuantity', 'supervisorUpdatedAt', 'supervisorUpdatedBy',
+          'supervisorUpdatedById', 'supervisorUpdateSummary', 'supervisorReviewedAt'
+        ])
+        && request.resource.data.usedQuantity is number
+        && request.resource.data.usedQuantity > resource.data.get('usedQuantity', 0)
+        && request.resource.data.supervisorUpdatedById == request.auth.uid
+        && request.resource.data.supervisorUpdatedAt is number;
+    }
+
+    // Append-only consumption records for site allocations.
+    match /inventoryUsage/{usageId} {
+      allow read: if isOwner()
+        || (isSupervisor() && (resource == null || resource.data.siteId in me().get('siteIds', [])));
+      allow create: if isOwner()
+        || (isSupervisor()
+            && request.resource.data.siteId in me().get('siteIds', [])
+            && request.resource.data.actorId == request.auth.uid
+            && request.resource.data.actorRole == 'supervisor'
+            && request.resource.data.quantity is number
+            && request.resource.data.quantity > 0);
+      allow update, delete: if isOwner();
     }
 
     // Activity feed: shared, append-only.

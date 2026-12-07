@@ -91,5 +91,6 @@ export function useSettingsController() {
     notificationsOn: notificationsEnabled && notificationAccess === 'granted',
     setNotifications,
     busy,
+    refresh,
   };
 }

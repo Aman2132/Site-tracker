@@ -4,11 +4,13 @@ import { logAdminAction } from '@/api/adminAuditApi';
 import { logEvent } from '@/api/eventsApi';
 import { updatePersonProfile } from '@/api/peopleApi';
 import { HAS_FIREBASE_CONFIG } from '@/constants/config';
-import { useCrewTrackingController } from '@/controllers/useCrewTrackingController';
+import { refreshOwnProfile } from '@/controllers/refreshOwnProfile';
+import { refreshCrewSubscription, useCrewTrackingController } from '@/controllers/useCrewTrackingController';
+import { usePullToRefresh } from '@/controllers/usePullToRefresh';
 import { useSiteNamesController } from '@/controllers/useSiteNamesController';
 import { openInMaps } from '@/services/linkingService';
 import { useAuthStore } from '@/store/useAuthStore';
-import { Person, PersonProfileChanges } from '@/types/domain';
+import { Person, PersonProfileChanges, Role } from '@/types/domain';
 import { crewSubtitle } from '@/utils/siteCrew';
 
 /** Active people first, then alphabetical — deactivated ones collect at the bottom. */
@@ -34,14 +36,21 @@ export function useCrewManagementController() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
 
   const crew = useMemo(() => [...people].sort(byActiveThenName), [people]);
   const siteNames = useSiteNamesController(people.map(person => person.siteId));
   const subtitleOf = useCallback(
     (person: Person) =>
-      crewSubtitle(person, person.siteId ? siteNames[person.siteId] : undefined, Date.now()),
-    [siteNames]
+      crewSubtitle(person, person.siteId ? siteNames[person.siteId] : undefined, now),
+    [siteNames, now]
   );
+
+  const refreshWork = useCallback(async () => {
+    setNow(Date.now());
+    await Promise.all([refreshOwnProfile(), refreshCrewSubscription()]);
+  }, []);
+  const { refreshing, onRefresh } = usePullToRefresh(refreshWork);
   // Looked up live, so the sheet shows each saved change as soon as it lands.
   const selectedPerson = crew.find(person => person.id === selectedId) ?? null;
 
@@ -89,13 +98,17 @@ export function useCrewManagementController() {
     [apply]
   );
 
-  // firestore.rules: superadmin-only, owner <-> worker, and the write may touch appRole alone.
+  // firestore.rules: superadmin may set owner/supervisor/worker; owners may toggle worker <-> supervisor.
   const setAppRole = useCallback(
-    (person: Person, appRole: 'owner' | 'worker') =>
+    (person: Person, appRole: 'owner' | 'supervisor' | 'worker') =>
       apply(
         person,
         { appRole },
-        appRole === 'owner' ? `made ${person.name} an owner` : `made ${person.name} a worker`
+        appRole === 'owner'
+          ? `made ${person.name} an owner`
+          : appRole === 'supervisor'
+            ? `made ${person.name} a supervisor`
+            : `made ${person.name} a worker`
       ),
     [apply]
   );
@@ -105,6 +118,15 @@ export function useCrewManagementController() {
       apply(person, { active }, `${active ? 'reactivated' : 'deactivated'} ${person.name}`),
     [apply]
   );
+
+  const assignableRoles: Exclude<Role, 'superadmin'>[] = iAmSuperadmin
+    ? ['worker', 'supervisor', 'owner']
+    : ['worker', 'supervisor'];
+  const canChangeRole =
+    selectedPerson != null &&
+    selectedPerson.id !== myId &&
+    selectedPerson.appRole !== 'superadmin' &&
+    (iAmSuperadmin || selectedPerson.appRole === 'worker' || selectedPerson.appRole === 'supervisor');
 
   return {
     crew,
@@ -116,17 +138,15 @@ export function useCrewManagementController() {
     selectedPerson,
     /** The owner can't change their own role or deactivate themselves. */
     selectedIsMe: selectedPerson != null && selectedPerson.id === myId,
-    /** Only a superadmin grants/revokes owner, never on themselves or another superadmin. */
-    canChangeRole:
-      iAmSuperadmin &&
-      selectedPerson != null &&
-      selectedPerson.id !== myId &&
-      selectedPerson.appRole !== 'superadmin',
+    canChangeRole,
+    assignableRoles,
     select,
     saveJobTitle,
     setAppRole,
     setActive,
     saving,
     error,
+    refreshing,
+    refresh: onRefresh,
   };
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { fetchSiteCrew, SitePresence, subscribeToSitePresence } from '@/api/peopleApi';
 import { HAS_FIREBASE_CONFIG, SITE_CREW } from '@/constants/config';
@@ -20,6 +20,7 @@ export function useSiteCrewController(siteId: string | undefined) {
     null
   );
   const [now, setNow] = useState(() => Date.now());
+  const [refreshNonce, setRefreshNonce] = useState(0);
 
   // A phone that goes silent sends nothing, so "no signal" is noticed by re-checking on a timer.
   useEffect(() => {
@@ -33,15 +34,27 @@ export function useSiteCrewController(siteId: string | undefined) {
     fetchSiteCrew(siteId)
       .then(people => !cancelled && setAssigned({ siteId, people }))
       .catch(error => console.warn('[crew] could not load the site crew —', error));
-    const unsubscribe = subscribeToSitePresence(
+    return () => {
+      cancelled = true;
+    };
+  }, [siteId]);
+
+  useEffect(() => {
+    if (!siteId || !HAS_FIREBASE_CONFIG) return;
+    return subscribeToSitePresence(
       siteId,
       bySite => setPresence({ siteId, bySite }),
       error => console.warn('[crew] live check-ins stopped —', error)
     );
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
+  }, [siteId, refreshNonce]);
+
+  const refresh = useCallback(async () => {
+    setNow(Date.now());
+    if (!siteId || !HAS_FIREBASE_CONFIG) return;
+    await fetchSiteCrew(siteId)
+      .then(people => setAssigned({ siteId, people }))
+      .catch(error => console.warn('[crew] could not load the site crew —', error));
+    setRefreshNonce(n => n + 1);
   }, [siteId]);
 
   const crew = useMemo(() => {
@@ -61,5 +74,6 @@ export function useSiteCrewController(siteId: string | undefined) {
     now,
     hereCount: hereCount(crew),
     loading: !!siteId && HAS_FIREBASE_CONFIG && assigned?.siteId !== siteId,
+    refresh,
   };
 }

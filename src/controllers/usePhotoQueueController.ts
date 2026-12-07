@@ -7,6 +7,8 @@ import { fetchPhotos, uploadPhotos } from '@/api/photosApi';
 import { AUTO_SYNC, HAS_FIREBASE_CONFIG, THUMBNAIL_CACHE } from '@/constants/config';
 import { SEED_PHOTOS } from '@/constants/mockData';
 import { refreshPhotoStamp } from '@/controllers/photoStampActions';
+import { refreshOwnProfile } from '@/controllers/refreshOwnProfile';
+import { usePullToRefresh } from '@/controllers/usePullToRefresh';
 import { deleteLocalFiles } from '@/services/localMediaService';
 import { deleteLocalPhotos, loadLocalPhotos, markLocalPhotosSynced } from '@/services/photoQueueStorage';
 import {
@@ -130,6 +132,72 @@ async function cacheThumbnails(personId: string, photos: Photo[]): Promise<void>
  * worker fetches only their own. firestore.rules enforces the same split
  * server-side, so a worker cannot widen it by tampering with the client.
  */
+async function reloadFromBackend(
+  personId: string,
+  isOwner: boolean,
+  setPhotos: (photos: Photo[], personId: string) => void,
+  publishCachedFirst: boolean
+): Promise<void> {
+  const local = await loadLocalPhotos(personId);
+
+  // Puts this phone's captures and a backend list on screen. Anything shot
+  // while this was loading is already in the store (and in the database) but
+  // not in `local` — keep it rather than overwrite it. The store's copy of a
+  // known capture wins: it has any note or preview added meanwhile.
+  const known = new Set(local.map(photo => photo.id));
+  const publish = (mine: Photo[], remote: Photo[]) => {
+    const inStore = new Map(usePhotoStore.getState().photos.map(photo => [photo.id, photo]));
+    const shotMeanwhile = [...inStore.values()].filter(
+      photo => photo.personId === personId && isLocalPhotoId(photo.id) && !known.has(photo.id)
+    );
+    const current = mine.map(photo => inStore.get(photo.id) ?? photo);
+    setPhotos(mergePhotoLists(mergeById(current, shotMeanwhile), remote), personId);
+  };
+
+  // Without a Firebase project, demo photos stand in for the backend on an empty phone.
+  if (!HAS_FIREBASE_CONFIG) {
+    publish(local, local.length === 0 ? SEED_PHOTOS : []);
+    return;
+  }
+
+  // 1. On screen straight away: this phone's captures + the last backend list.
+  const cached = await loadCachedRemotePhotos(personId);
+  if (publishCachedFirst) publish(local, cached);
+
+  // 2. Then the network. Each call is allowed to fail on its own (offline).
+  const fetched = await fetchPhotos(isOwner ? undefined : personId).catch(error => {
+    console.warn('[photos] fetch failed —', error);
+    return null;
+  });
+  const deleted = await fetchDeletedPhotos(personId).catch(error => {
+    console.warn('[photos] deletion check failed —', error);
+    return [] as DeletedPhoto[];
+  });
+  if (useAuthStore.getState().profile?.id !== personId) return;
+
+  // 3. Anything an admin deleted goes off the phone first, so it can't be cached again.
+  const localKept = await dropDeleted(personId, local, deleted);
+  let remote = await dropDeleted(personId, fetched ?? cached, deleted);
+  if (fetched) {
+    const stale = await replaceCachedRemotePhotos(personId, remote);
+    if (stale.length > 0) deleteLocalFiles(stale);
+    // Read back so each photo carries the preview already saved for it.
+    const stored = await loadCachedRemotePhotos(personId);
+    if (stored.length > 0) remote = stored;
+  }
+  if (useAuthStore.getState().profile?.id !== personId) return;
+  publish(localKept, remote);
+
+  // 4. Previews for other people's photos, saved for next time offline.
+  if (fetched) {
+    const mine = new Set(localKept.map(captureKey));
+    cacheThumbnails(
+      personId,
+      remote.filter(photo => !mine.has(captureKey(photo)))
+    );
+  }
+}
+
 export function usePhotoQueueController() {
   const photos = usePhotoStore(state => state.photos);
   const loadedFor = usePhotoStore(state => state.loadedFor);
@@ -148,65 +216,16 @@ export function usePhotoQueueController() {
 
   useEffect(() => {
     if (!personId || loadedFor === personId) return;
-    (async () => {
-      const local = await loadLocalPhotos(personId);
-
-      // Puts this phone's captures and a backend list on screen. Anything shot
-      // while this was loading is already in the store (and in the database) but
-      // not in `local` — keep it rather than overwrite it. The store's copy of a
-      // known capture wins: it has any note or preview added meanwhile.
-      const known = new Set(local.map(photo => photo.id));
-      const publish = (mine: Photo[], remote: Photo[]) => {
-        const inStore = new Map(usePhotoStore.getState().photos.map(photo => [photo.id, photo]));
-        const shotMeanwhile = [...inStore.values()].filter(
-          photo => photo.personId === personId && isLocalPhotoId(photo.id) && !known.has(photo.id)
-        );
-        const current = mine.map(photo => inStore.get(photo.id) ?? photo);
-        setPhotos(mergePhotoLists(mergeById(current, shotMeanwhile), remote), personId);
-      };
-
-      // Without a Firebase project, demo photos stand in for the backend on an empty phone.
-      if (!HAS_FIREBASE_CONFIG) {
-        publish(local, local.length === 0 ? SEED_PHOTOS : []);
-        return;
-      }
-
-      // 1. On screen straight away: this phone's captures + the last backend list.
-      const cached = await loadCachedRemotePhotos(personId);
-      publish(local, cached);
-
-      // 2. Then the network. Each call is allowed to fail on its own (offline).
-      const fetched = await fetchPhotos(isOwner ? undefined : personId).catch(error => {
-        console.warn('[photos] fetch failed —', error);
-        return null;
-      });
-      const deleted = await fetchDeletedPhotos(personId).catch(error => {
-        console.warn('[photos] deletion check failed —', error);
-        return [] as DeletedPhoto[];
-      });
-
-      // 3. Anything an admin deleted goes off the phone first, so it can't be cached again.
-      const localKept = await dropDeleted(personId, local, deleted);
-      let remote = await dropDeleted(personId, fetched ?? cached, deleted);
-      if (fetched) {
-        const stale = await replaceCachedRemotePhotos(personId, remote);
-        if (stale.length > 0) deleteLocalFiles(stale);
-        // Read back so each photo carries the preview already saved for it.
-        const stored = await loadCachedRemotePhotos(personId);
-        if (stored.length > 0) remote = stored;
-      }
-      publish(localKept, remote);
-
-      // 4. Previews for other people's photos, saved for next time offline.
-      if (fetched) {
-        const mine = new Set(localKept.map(captureKey));
-        cacheThumbnails(
-          personId,
-          remote.filter(photo => !mine.has(captureKey(photo)))
-        );
-      }
-    })();
+    reloadFromBackend(personId, isOwner, setPhotos, true);
   }, [loadedFor, setPhotos, isOwner, personId]);
+
+  const refreshWork = useCallback(async () => {
+    if (!personId) return;
+    const fresh = await refreshOwnProfile();
+    if (!fresh || !HAS_FIREBASE_CONFIG) return;
+    await reloadFromBackend(fresh.id, hasOwnerAccess(fresh.appRole), setPhotos, false);
+  }, [personId, setPhotos]);
+  const { refreshing, onRefresh } = usePullToRefresh(refreshWork);
 
   // Coming back to the app is when an admin's deletion is most likely to be waiting.
   useEffect(() => {
@@ -312,5 +331,15 @@ export function usePhotoQueueController() {
     };
   }, [pendingKey, personId, loadedFor, syncPhotos]);
 
-  return { photos, pendingCount: pendingPhotos.length, syncNow, syncOne, syncing, syncError, syncStatus };
+  return {
+    photos,
+    pendingCount: pendingPhotos.length,
+    syncNow,
+    syncOne,
+    syncing,
+    syncError,
+    syncStatus,
+    refreshing,
+    refresh: onRefresh,
+  };
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -13,7 +13,7 @@ import { hasOwnerAccess, roleLabel } from '@/utils/roles';
 
 /** Profile tab, for owners and workers: their own name and photo, account details, sign out. */
 export default function ProfileScreen() {
-  const { profile, email, saving, error, saveName, changeAvatar, removeAvatar, settings } =
+  const { profile, email, saving, error, saveName, changeAvatar, removeAvatar, settings, refreshing, refresh } =
     useProfileController();
   const insets = useSafeAreaInsets();
   const [name, setName] = useState(profile?.name ?? '');
@@ -41,6 +41,14 @@ export default function ProfileScreen() {
       ]}
       bottomOffset={KEYBOARD.formBottomOffset}
       keyboardShouldPersistTaps="handled"
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={refresh}
+          colors={[accent]}
+          tintColor={accent}
+        />
+      }
     >
       <Text style={styles.title}>Profile</Text>
 

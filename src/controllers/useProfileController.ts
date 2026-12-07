@@ -2,7 +2,9 @@ import { useCallback, useState } from 'react';
 
 import { updateOwnProfile } from '@/api/peopleApi';
 import { HAS_FIREBASE_CONFIG, PROFILE } from '@/constants/config';
+import { refreshOwnProfile } from '@/controllers/refreshOwnProfile';
 import { performSignOut } from '@/controllers/useAuthController';
+import { usePullToRefresh } from '@/controllers/usePullToRefresh';
 import { useSettingsController } from '@/controllers/useSettingsController';
 import { currentUserEmail } from '@/services/authService';
 import { pickAvatarImage } from '@/services/avatarService';
@@ -21,6 +23,10 @@ export function useProfileController() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const settings = useSettingsController();
+  const refreshWork = useCallback(async () => {
+    await Promise.all([refreshOwnProfile(), settings.refresh()]);
+  }, [settings.refresh]);
+  const { refreshing, onRefresh } = usePullToRefresh(refreshWork);
 
   const save = useCallback(
     async (changes: OwnProfileChanges) => {
@@ -79,5 +85,7 @@ export function useProfileController() {
     removeAvatar,
     signOut,
     settings,
+    refreshing,
+    refresh: onRefresh,
   };
 }

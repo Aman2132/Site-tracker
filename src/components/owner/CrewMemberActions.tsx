@@ -3,18 +3,20 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 import { colors, fontFamily, radius, spacing, typography } from '@/constants/theme';
-import { Person } from '@/types/domain';
+import { Person, Role } from '@/types/domain';
+import { roleLabel } from '@/utils/roles';
 
 interface CrewMemberActionsProps {
   person: Person;
   /** Signed-in owner looking at themselves: deactivate is locked. */
   isMe: boolean;
-  /** Superadmin looking at an owner/worker other than themselves. */
+  /** Owner or superadmin looking at a member whose role they can change. */
   canChangeRole: boolean;
+  assignableRoles: Exclude<Role, 'superadmin'>[];
   saving: boolean;
   error: string | null;
   onSaveJobTitle: (jobTitle: string) => void;
-  onSetAppRole: (appRole: 'owner' | 'worker') => void;
+  onSetAppRole: (appRole: 'owner' | 'supervisor' | 'worker') => void;
   onSetActive: (active: boolean) => void;
 }
 
@@ -30,6 +32,7 @@ export default function CrewMemberActions({
   person,
   isMe,
   canChangeRole,
+  assignableRoles,
   saving,
   error,
   onSaveJobTitle,
@@ -43,18 +46,24 @@ export default function CrewMemberActions({
   const isActive = person.active !== false;
   const titleChanged = jobTitle.trim().length > 0 && jobTitle.trim() !== person.role;
 
-  const confirmAppRole = (appRole: 'owner' | 'worker') => {
+  const confirmAppRole = (appRole: 'owner' | 'supervisor' | 'worker') => {
     if (appRole === person.appRole) return;
-    Alert.alert(
-      appRole === 'owner' ? `Make ${person.name} an owner?` : `Make ${person.name} a worker?`,
+    const title =
+      appRole === 'owner'
+        ? `Make ${person.name} an owner?`
+        : appRole === 'supervisor'
+          ? `Make ${person.name} a supervisor?`
+          : `Make ${person.name} a worker?`;
+    const body =
       appRole === 'owner'
         ? 'Owners see everyone on the map, every photo, and can manage the crew. Takes effect next time they open the app.'
-        : 'They lose the owner screens and get the worker app. Takes effect next time they open the app.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Change', onPress: () => onSetAppRole(appRole) },
-      ]
-    );
+        : appRole === 'supervisor'
+          ? 'Supervisors get the Inventory tab in the mobile app to manage and update site stock. Takes effect next time they open the app.'
+          : 'They lose inventory/owner access and get the crew worker app. Takes effect next time they open the app.';
+    Alert.alert(title, body, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Change', onPress: () => onSetAppRole(appRole) },
+    ]);
   };
 
   const confirmActive = () => {
@@ -100,7 +109,7 @@ export default function CrewMemberActions({
         <>
           <Text style={styles.label}>ACCESS</Text>
           <View style={styles.segment}>
-            {(['worker', 'owner'] as const).map(appRole => {
+            {assignableRoles.map(appRole => {
               const selected = person.appRole === appRole;
               return (
                 <TouchableOpacity
@@ -110,7 +119,7 @@ export default function CrewMemberActions({
                   onPress={() => confirmAppRole(appRole)}
                 >
                   <Text style={[styles.segmentText, selected && styles.segmentTextSelected]}>
-                    {appRole === 'owner' ? 'Owner' : 'Worker'}
+                    {roleLabel(appRole)}
                   </Text>
                 </TouchableOpacity>
               );

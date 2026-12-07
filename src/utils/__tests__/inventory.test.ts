@@ -1,8 +1,14 @@
 import { InventoryEntry } from '@/types/domain';
 import {
+  allocationBalance,
+  allocationEditProblem,
+  allocationRemaining,
+  allocationUsageProblem,
+  allocationUsedShare,
   draftProblem,
   formatPack,
   formatQuantity,
+  isAllocationDepleted,
   isUsedUp,
   itemSuggestions,
   lastUnitFor,
@@ -148,5 +154,24 @@ describe('packs and used-up', () => {
     expect(isUsedUp({ ...wire, usedQuantity: 25 })).toBe(true);
     expect(isUsedUp({ ...wire, usedQuantity: 24.5 })).toBe(false);
     expect(usedShare({ ...wire, usedQuantity: 10 })).toBe(0.4);
+  });
+});
+
+describe('site allocation helpers', () => {
+  const alloc = { quantity: 100, usedQuantity: 25, unit: 'bags' };
+  it('computes remaining, balance, share, and depletion', () => {
+    expect(allocationRemaining(alloc)).toBe(75);
+    expect(allocationBalance({ quantity: 100, usedQuantity: 105 })).toBe(-5);
+    expect(allocationUsedShare(alloc)).toBe(0.25);
+    expect(isAllocationDepleted(alloc)).toBe(false);
+    expect(isAllocationDepleted({ quantity: 100, usedQuantity: 100 })).toBe(true);
+  });
+  it('validates allocation usage (allowing over-usage) and edits', () => {
+    expect(allocationUsageProblem(alloc, 75, '', 300)).toBeNull();
+    expect(allocationUsageProblem(alloc, 76, '', 300)).toBeNull();
+    expect(allocationUsageProblem(alloc, 0, '', 300)).toMatch(/above 0/);
+    expect(allocationEditProblem(alloc, 40, 'Adjusted', 300)).toBeNull();
+    expect(allocationEditProblem(alloc, -1, '', 300)).toMatch(/0 or more/);
+    expect(allocationEditProblem(alloc, 101, '', 300)).toMatch(/exceed allocated/);
   });
 });

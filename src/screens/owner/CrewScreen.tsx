@@ -1,6 +1,6 @@
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import React, { useEffect } from 'react';
-import { FlatList, StyleSheet } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 
 import LoadingView from '@/components/common/LoadingView';
@@ -9,7 +9,7 @@ import ScreenTitle from '@/components/common/ScreenTitle';
 import CrewListItem from '@/components/owner/CrewListItem';
 import CrewMemberActions from '@/components/owner/CrewMemberActions';
 import PersonDetailSheet from '@/components/owner/PersonDetailSheet';
-import { spacing } from '@/constants/theme';
+import { colors, spacing } from '@/constants/theme';
 import { useCrewManagementController } from '@/controllers/useCrewManagementController';
 import { OwnerTabParamList } from '@/types/navigation';
 
@@ -36,7 +36,15 @@ export default function CrewScreen() {
       <FlatList
         data={crew.crew}
         keyExtractor={item => item.id}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, crew.crew.length === 0 && styles.emptyList]}
+        refreshControl={
+          <RefreshControl
+            refreshing={crew.refreshing}
+            onRefresh={crew.refresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
         renderItem={({ item }) => (
           <CrewListItem person={item} subtitle={crew.subtitleOf(item)} onPress={() => crew.select(item.id)} />
         )}
@@ -55,6 +63,7 @@ export default function CrewScreen() {
               person={person}
               isMe={crew.selectedIsMe}
               canChangeRole={crew.canChangeRole}
+              assignableRoles={crew.assignableRoles}
               saving={crew.saving}
               error={crew.error}
               onSaveJobTitle={jobTitle => crew.saveJobTitle(person, jobTitle)}
@@ -70,4 +79,5 @@ export default function CrewScreen() {
 
 const styles = StyleSheet.create({
   list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
+  emptyList: { flexGrow: 1 },
 });
