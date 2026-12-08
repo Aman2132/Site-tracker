@@ -14,7 +14,7 @@ interface PhotoQueueRowProps {
   status?: PhotoSyncStatus;
   /** Upload just this photo. */
   onSync?: () => void;
-  /** Attach inventory proof to this photo. */
+  /** Edit this photo's note and optional inventory link. */
   onLinkItem?: () => void;
   /** Open the full-screen photo viewer. */
   onOpen?: () => void;
@@ -55,7 +55,9 @@ export default function PhotoQueueRow({ photo, status, onSync, onLinkItem, onOpe
                 ? 'uploading…'
                 : failed
                   ? 'upload failed'
-                  : 'saved offline'}
+                  : photo.uploadRequested
+                    ? 'waiting to upload'
+                    : 'saved on this phone'}
           </Text>
           {isLowAccuracy && (
             <View style={styles.lowAccuracyBadge}>
@@ -71,7 +73,15 @@ export default function PhotoQueueRow({ photo, status, onSync, onLinkItem, onOpe
             color={photo.synced ? colors.successText : colors.warningText}
           />
           <Text style={photo.synced ? styles.stateTextSynced : styles.stateTextQueued}>
-            {photo.synced ? 'SYNCED' : failed ? 'FAILED' : uploading ? 'UPLOADING' : 'QUEUED'}
+            {photo.synced
+              ? 'UPLOADED'
+              : failed
+                ? 'FAILED'
+                : uploading
+                  ? 'UPLOADING'
+                  : photo.uploadRequested
+                    ? 'QUEUED'
+                    : 'DRAFT'}
           </Text>
         </View>
       </View>
@@ -84,11 +94,11 @@ export default function PhotoQueueRow({ photo, status, onSync, onLinkItem, onOpe
             disabled={uploading || !onLinkItem}
             activeOpacity={0.8}
             accessibilityRole="button"
-            accessibilityLabel={photo.inventoryId ? 'Change linked item' : 'Link inventory item'}
+            accessibilityLabel="Edit photo note and details"
           >
-            <Ionicons name="cube-outline" size={16} color={colors.primary} />
+            <Ionicons name="create-outline" size={16} color={colors.primary} />
             <Text style={styles.linkButtonText} numberOfLines={2}>
-              {photo.inventoryId ? 'Item linked' : 'Link item'}
+              Edit details
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -97,14 +107,16 @@ export default function PhotoQueueRow({ photo, status, onSync, onLinkItem, onOpe
             disabled={uploading || !onSync}
             activeOpacity={0.85}
             accessibilityRole="button"
-            accessibilityLabel={failed ? 'Retry sync' : 'Sync this photo'}
+            accessibilityLabel={failed ? 'Retry upload' : 'Upload this photo'}
           >
             {uploading ? (
               <ActivityIndicator size="small" color={colors.white} />
             ) : (
               <Ionicons name="sync" size={15} color={colors.white} />
             )}
-            <Text style={styles.syncButtonText}>{failed ? 'Retry' : 'Sync'}</Text>
+            <Text style={styles.syncButtonText}>
+              {uploading ? 'Uploading…' : failed ? 'Retry upload' : 'Upload'}
+            </Text>
           </TouchableOpacity>
         </View>
       )}

@@ -164,6 +164,8 @@ export interface Photo {
   /** The person's own inventory entry this photo is proof for (`inventory/{id}`). Set before upload only. */
   inventoryId?: string;
   synced: boolean;
+  /** Local-only: the user tapped Upload. Absent/false means draft, including older pending captures. */
+  uploadRequested?: boolean;
   /** Site the person was checked in at when this was captured. Absent when not checked in. */
   siteId?: string;
   /** Pixel size of the original, for the dashboard's gallery layout. Absent on older captures. */

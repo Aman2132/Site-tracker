@@ -171,10 +171,12 @@ describe('countBySite', () => {
 
 describe('autoSyncable', () => {
   const list = [
-    photo({ id: 'a', personId: 'worker-1' }),
-    photo({ id: 'b', personId: 'worker-1', synced: true }),
-    photo({ id: 'c', personId: 'other' }),
-    photo({ id: 'd', personId: 'worker-1' }),
+    photo({ id: 'a', personId: 'worker-1', uploadRequested: true }),
+    photo({ id: 'b', personId: 'worker-1', synced: true, uploadRequested: true }),
+    photo({ id: 'c', personId: 'other', uploadRequested: true }),
+    photo({ id: 'd', personId: 'worker-1', uploadRequested: true }),
+    photo({ id: 'draft', personId: 'worker-1', uploadRequested: false }),
+    photo({ id: 'legacy-draft', personId: 'worker-1' }),
   ];
 
   it("is this person's unsynced captures only", () => {

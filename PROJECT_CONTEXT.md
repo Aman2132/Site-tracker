@@ -59,6 +59,9 @@ finish the reply with one line (short, to respect the short-reply rule), e.g.:
 
 | Date       | Change                                                                                                                          | Docs updated  |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| 2026-12-08 | Restored the camera's continuously visible GPS accuracy meter, including after a location fix is acquired. | yes |
+| 2026-12-08 | Fixed missing local-photo records during note stamping: restore metadata before edits/uploads, reject failed saves, and protect local rows from remote-cache ID collisions. | yes |
+| 2026-12-08 | Replaced the camera tray with immediate single-photo preview, optional note editing, explicit Upload and Upload later; kept local drafts and approved-upload retries. | yes |
 | 2026-11-26 | Allowed Android debug uploads to use the local dashboard over loopback or private Wi-Fi with a development-only environment override. | yes |
 | 2026-11-26 | Android uploads originals and thumbnails directly to R2 with URLs issued by the dashboard API, preserving the offline queue and legacy Supabase reads. | yes |
 | 2026-11-18 | New Android captures burn notes, GPS and capture time into an image footer offline; originals retained for edits, stamped thumbnails/upload, older photos untouched. | yes |

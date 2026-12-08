@@ -171,6 +171,7 @@ export function usePhotoCaptureController() {
           personName: myName,
           task,
           synced: false,
+          uploadRequested: false,
           ...displaySize(photo.width, photo.height, photo.orientation),
           ...currentSite(),
         });

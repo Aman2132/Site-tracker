@@ -28,14 +28,14 @@ export default function PendingSyncBar({ pendingCount, syncing, syncError, onSyn
           disabled={syncing}
           activeOpacity={0.85}
           accessibilityRole="button"
-          accessibilityLabel="Sync photos now"
+          accessibilityLabel="Upload all photos"
         >
           {syncing ? (
             <ActivityIndicator size="small" color={colors.white} />
           ) : (
             <Ionicons name="sync" size={13} color={colors.white} />
           )}
-          <Text style={styles.buttonText}>{syncing ? 'Syncing…' : 'Sync now'}</Text>
+          <Text style={styles.buttonText}>{syncing ? 'Uploading…' : 'Upload all'}</Text>
         </TouchableOpacity>
       </View>
       {syncError ? <Text style={styles.error}>{syncError}</Text> : null}

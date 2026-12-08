@@ -17,6 +17,7 @@ jest.mock('@/constants/config', () => ({
 }));
 jest.mock('@/services/photoStampService', () => ({ countPhotoStampNoteLines: jest.fn() }));
 jest.mock('@/services/photoQueueStorage', () => ({
+  addLocalPhoto: jest.fn(async () => undefined),
   setLocalPhotoNote: jest.fn(async () => undefined),
   setLocalPhotoInventory: jest.fn(async () => undefined),
 }));
@@ -101,7 +102,13 @@ it('blocks plain workers from linking or consuming inventory, and allows supervi
 
   act(() => {
     useAuthStore.setState({
-      profile: { id: 'worker', name: 'Site Supervisor', role: 'Supervisor', appRole: 'supervisor', color: '#1a73e8' },
+      profile: {
+        id: 'worker',
+        name: 'Site Supervisor',
+        role: 'Supervisor',
+        appRole: 'supervisor',
+        color: '#1a73e8',
+      },
     });
   });
   expect(result.current.linkable.map(e => e.id)).toEqual(['inv-1']);

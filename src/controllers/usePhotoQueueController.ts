@@ -10,7 +10,13 @@ import { refreshPhotoStamp } from '@/controllers/photoStampActions';
 import { refreshOwnProfile } from '@/controllers/refreshOwnProfile';
 import { usePullToRefresh } from '@/controllers/usePullToRefresh';
 import { deleteLocalFiles } from '@/services/localMediaService';
-import { deleteLocalPhotos, loadLocalPhotos, markLocalPhotosSynced } from '@/services/photoQueueStorage';
+import {
+  addLocalPhoto,
+  deleteLocalPhotos,
+  loadLocalPhotos,
+  markLocalPhotosSynced,
+  requestLocalPhotoUpload,
+} from '@/services/photoQueueStorage';
 import {
   deleteCachedRemotePhotos,
   loadCachedRemotePhotos,
@@ -211,7 +217,7 @@ export function usePhotoQueueController() {
   const syncStatus = usePhotoStore(state => state.syncStatus);
   const syncing = Object.values(syncStatus).includes('syncing');
   const syncError = Object.values(syncStatus).includes('failed')
-    ? 'Upload failed — photos are still saved. Check your connection; it retries automatically, or tap Sync.'
+    ? 'Upload failed. Photos are safe on this phone. Approved uploads retry automatically, or tap Upload to retry.'
     : null;
 
   useEffect(() => {
@@ -243,13 +249,14 @@ export function usePhotoQueueController() {
    * screen using this controller — is skipped, so a photo is never sent twice.
    */
   const syncPhotos = useCallback(
-    async (candidates: Photo[]) => {
+    async (candidates: Photo[], requested = false) => {
       if (!personId) return;
       const { setSyncStatus, markSynced } = usePhotoStore.getState();
       const editing = usePhotoStore.getState().noteEditingIds;
       const mine = candidates.filter(
         photo =>
           !photo.synced &&
+          (requested || photo.uploadRequested === true) &&
           photo.personId === personId &&
           !inFlight.has(photo.id) &&
           !editing.includes(photo.id)
@@ -260,7 +267,18 @@ export function usePhotoQueueController() {
       });
       const uploaded: Photo[] = [];
       try {
+        // Remember the user's final save even when the network fails or the app restarts.
+        // Reserve every candidate above before awaiting disk, to prevent overlapping uploads.
+        if (requested) {
+          for (const photo of mine) {
+            await addLocalPhoto(photo);
+            await requestLocalPhotoUpload(personId, photo.id);
+            if (useAuthStore.getState().profile?.id !== personId) return;
+            usePhotoStore.getState().requestUpload([photo.id]);
+          }
+        }
         for (const queued of mine) {
+          if (useAuthStore.getState().profile?.id !== personId) return;
           // Read again: a note may have been added since the list was built.
           const latest = usePhotoStore.getState().photos.find(p => p.id === queued.id) ?? queued;
           const photo = await refreshPhotoStamp(latest);
@@ -302,24 +320,33 @@ export function usePhotoQueueController() {
     [workerName, personId]
   );
 
-  const syncNow = useCallback(() => syncPhotos(selectPendingPhotos(usePhotoStore.getState())), [syncPhotos]);
-
-  const syncOne = useCallback(
-    (id: string) =>
-      syncPhotos(usePhotoStore.getState().photos.filter(photo => photo.id === id && !photo.synced)),
+  const syncNow = useCallback(
+    () => syncPhotos(selectPendingPhotos(usePhotoStore.getState()), true),
     [syncPhotos]
   );
 
-  // Background upload: shortly after a capture (leaving time to add a note),
-  // again on a timer while anything is unsynced (connectivity returning), and
-  // the moment the app comes back to the foreground.
-  const pendingKey = pendingPhotos.map(photo => photo.id).join(',');
+  const syncSelected = useCallback(
+    (ids: string[]) =>
+      syncPhotos(
+        usePhotoStore.getState().photos.filter(photo => ids.includes(photo.id)),
+        true
+      ),
+    [syncPhotos]
+  );
+
+  const syncOne = useCallback((id: string) => syncSelected([id]), [syncSelected]);
+
+  // Only retry captures the user explicitly saved for upload. Drafts stay local,
+  // even after leaving the camera, reopening the app or a connectivity change.
+  const pendingKey = pendingPhotos
+    .filter(photo => photo.uploadRequested === true)
+    .map(photo => photo.id)
+    .join(',');
   useEffect(() => {
     if (!personId || loadedFor !== personId || !pendingKey) return;
     const run = () => {
-      // Held: anything whose note sheet is open, and the camera tray until the camera closes.
-      const { photos: all, noteEditingIds, trayIds } = usePhotoStore.getState();
-      syncPhotos(autoSyncable(all, personId, [...noteEditingIds, ...trayIds]));
+      const { photos: all, noteEditingIds } = usePhotoStore.getState();
+      syncPhotos(autoSyncable(all, personId, noteEditingIds));
     };
     const first = setTimeout(run, AUTO_SYNC.graceMs);
     const retry = setInterval(run, AUTO_SYNC.retryMs);
@@ -336,6 +363,7 @@ export function usePhotoQueueController() {
     pendingCount: pendingPhotos.length,
     syncNow,
     syncOne,
+    syncSelected,
     syncing,
     syncError,
     syncStatus,

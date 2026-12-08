@@ -46,9 +46,10 @@ export async function replaceCachedRemotePhotos(viewerId: string, photos: Photo[
       await db.runAsync(`DELETE FROM photos WHERE viewer_id = ? AND ${REMOTE_ROWS}`, viewerId);
       for (const photo of photos) {
         const old = before.get(photo.id);
-        const keepThumb = old?.localThumbUri && old.thumbUrl === photo.thumbUrl ? old.localThumbUri : undefined;
+        const keepThumb =
+          old?.localThumbUri && old.thumbUrl === photo.thumbUrl ? old.localThumbUri : undefined;
         await db.runAsync(
-          `INSERT OR REPLACE INTO photos (viewer_id, id, origin, taken_at, data) VALUES (?, ?, 'remote', ?, ?)`,
+          `INSERT OR IGNORE INTO photos (viewer_id, id, origin, taken_at, data) VALUES (?, ?, 'remote', ?, ?)`,
           viewerId,
           photo.id,
           photo.takenAt,
@@ -92,7 +93,11 @@ export async function deleteCachedRemotePhotos(viewerId: string, ids: string[]):
     const db = await getPhotoDatabase();
     await db.withTransactionAsync(async () => {
       for (const id of ids) {
-        await db.runAsync(`DELETE FROM photos WHERE viewer_id = ? AND id = ? AND ${REMOTE_ROWS}`, viewerId, id);
+        await db.runAsync(
+          `DELETE FROM photos WHERE viewer_id = ? AND id = ? AND ${REMOTE_ROWS}`,
+          viewerId,
+          id
+        );
       }
     });
   } catch (error) {

@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { AppState, AppStateStatus } from 'react-native';
 
 import { fetchDeletedPhotos } from '@/api/deletedPhotosApi';
 import { logEvent } from '@/api/eventsApi';
@@ -6,7 +7,12 @@ import { fetchPhotos, uploadPhotos } from '@/api/photosApi';
 import { refreshPhotoStamp } from '@/controllers/photoStampActions';
 import { usePhotoQueueController } from '@/controllers/usePhotoQueueController';
 import { deleteLocalFiles } from '@/services/localMediaService';
-import { deleteLocalPhotos, loadLocalPhotos, markLocalPhotosSynced } from '@/services/photoQueueStorage';
+import {
+  deleteLocalPhotos,
+  loadLocalPhotos,
+  markLocalPhotosSynced,
+  requestLocalPhotoUpload,
+} from '@/services/photoQueueStorage';
 import {
   deleteCachedRemotePhotos,
   loadCachedRemotePhotos,
@@ -25,14 +31,17 @@ jest.mock('@/constants/config', () => ({
   THUMBNAIL_CACHE: { maxFiles: 10 },
 }));
 jest.mock('@/api/photosApi', () => ({ fetchPhotos: jest.fn(async () => []), uploadPhotos: jest.fn() }));
+jest.mock('@/controllers/refreshOwnProfile', () => ({ refreshOwnProfile: jest.fn() }));
 jest.mock('@/controllers/photoStampActions', () => ({
   refreshPhotoStamp: jest.fn(async (photo: unknown) => photo),
 }));
 jest.mock('@/api/deletedPhotosApi', () => ({ fetchDeletedPhotos: jest.fn(async () => []) }));
 jest.mock('@/api/eventsApi', () => ({ logEvent: jest.fn(async () => undefined) }));
 jest.mock('@/services/photoQueueStorage', () => ({
+  addLocalPhoto: jest.fn(async () => undefined),
   loadLocalPhotos: jest.fn(async () => []),
   markLocalPhotosSynced: jest.fn(async () => undefined),
+  requestLocalPhotoUpload: jest.fn(async () => undefined),
   deleteLocalPhotos: jest.fn(async () => undefined),
 }));
 jest.mock('@/services/remotePhotoCache', () => ({
@@ -82,6 +91,8 @@ const shownIds = () => usePhotoStore.getState().photos.map(p => p.id);
 
 function resetMocks() {
   jest.clearAllMocks();
+  jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() });
+  jest.mocked(requestLocalPhotoUpload).mockResolvedValue(undefined);
   (loadLocalPhotos as jest.Mock).mockResolvedValue([]);
   (loadCachedRemotePhotos as jest.Mock).mockResolvedValue([]);
   (replaceCachedRemotePhotos as jest.Mock).mockResolvedValue([]);
@@ -346,7 +357,7 @@ describe('usePhotoQueueController admin deletions', () => {
 describe('usePhotoQueueController sync', () => {
   beforeEach(() => {
     resetMocks();
-    usePhotoStore.setState({ syncStatus: {}, noteEditingIds: [], trayIds: [] });
+    usePhotoStore.setState({ syncStatus: {}, noteEditingIds: [] });
     useAuthStore.setState({ profile: worker });
     usePhotoStore.setState({
       photos: [queuedPhoto({ id: 'pending', synced: false })],
@@ -496,23 +507,86 @@ describe('usePhotoQueueController sync', () => {
     expect(result.current.syncError).toBeTruthy();
   });
 
-  it('uploads a new capture by itself after the grace period', async () => {
+  it('leaves drafts local across timer ticks, camera close, foreground and restart', async () => {
     jest.useFakeTimers();
+    let foreground: (state: AppStateStatus) => void = () => {};
+    const listener = jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, callback) => {
+      foreground = callback;
+      return { remove: jest.fn() };
+    });
     (uploadPhotos as jest.Mock).mockResolvedValue(undefined);
     try {
+      const first = renderHook(() => usePhotoQueueController());
+      await act(async () => {
+        jest.advanceTimersByTime(16000);
+        foreground('active');
+      });
+      first.unmount();
+      renderHook(() => usePhotoQueueController());
+      await act(async () => {
+        jest.advanceTimersByTime(6000);
+      });
+      expect(uploadPhotos).not.toHaveBeenCalled();
+      expect(requestLocalPhotoUpload).not.toHaveBeenCalled();
+    } finally {
+      listener.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('persists final save before uploading and retries approved photos after restart', async () => {
+    jest.useFakeTimers();
+    jest.mocked(uploadPhotos).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+    try {
+      const first = renderHook(() => usePhotoQueueController());
+      await act(() => first.result.current.syncOne('pending'));
+      expect(requestLocalPhotoUpload).toHaveBeenCalledWith('worker-1', 'pending');
+      expect(jest.mocked(requestLocalPhotoUpload).mock.invocationCallOrder[0]).toBeLessThan(
+        jest.mocked(uploadPhotos).mock.invocationCallOrder[0]
+      );
+      const saved = usePhotoStore.getState().photos;
+      expect(saved[0]).toMatchObject({ synced: false, uploadRequested: true });
+      first.unmount();
+      // Simulate restoring the persisted queue with the transient UI state cleared.
+      act(() => usePhotoStore.setState({ photos: saved, syncStatus: {} }));
       renderHook(() => usePhotoQueueController());
       await act(async () => {
         jest.advanceTimersByTime(1000);
       });
-      expect(uploadPhotos).toHaveBeenCalledTimes(1);
+      expect(uploadPhotos).toHaveBeenCalledTimes(2);
+      expect(usePhotoStore.getState().photos[0].synced).toBe(true);
     } finally {
       jest.useRealTimers();
     }
   });
 
+  it('does not upload or approve a draft when saving the request fails', async () => {
+    jest.mocked(requestLocalPhotoUpload).mockRejectedValueOnce(new Error('disk full'));
+    const { result } = renderHook(() => usePhotoQueueController());
+    await act(() => result.current.syncOne('pending'));
+    expect(uploadPhotos).not.toHaveBeenCalled();
+    expect(usePhotoStore.getState().photos[0].uploadRequested).not.toBe(true);
+    expect(result.current.syncError).toBeTruthy();
+  });
+
+  it('saves only selected drafts and leaves other drafts unapproved', async () => {
+    jest.mocked(uploadPhotos).mockResolvedValue(undefined);
+    usePhotoStore.setState({ photos: [queuedPhoto({ id: 'a' }), queuedPhoto({ id: 'b' })] });
+    const { result } = renderHook(() => usePhotoQueueController());
+    await act(() => result.current.syncSelected(['a']));
+    expect(requestLocalPhotoUpload).toHaveBeenCalledTimes(1);
+    expect(usePhotoStore.getState().photos).toEqual([
+      expect.objectContaining({ id: 'a', synced: true, uploadRequested: true }),
+      expect.objectContaining({ id: 'b', synced: false }),
+    ]);
+  });
+
   it('holds back a photo whose note is open', async () => {
     jest.useFakeTimers();
-    usePhotoStore.setState({ noteEditingIds: ['pending'] });
+    usePhotoStore.setState({
+      noteEditingIds: ['pending'],
+      photos: [queuedPhoto({ id: 'pending', uploadRequested: true })],
+    });
     try {
       renderHook(() => usePhotoQueueController());
       await act(async () => {

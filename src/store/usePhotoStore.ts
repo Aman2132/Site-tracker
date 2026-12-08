@@ -16,10 +16,8 @@ interface PhotoState {
   loadedFor: string | null;
   /** Per-photo upload state, shared by every screen showing the queue. */
   syncStatus: Record<string, PhotoSyncStatus>;
-  /** Captures whose note/item sheet is open (one, or a batch from the camera tray); background sync leaves them alone. */
+  /** Captures whose note/item sheet is open; background sync leaves them alone. */
   noteEditingIds: string[];
-  /** This camera visit's captures, shown in the tray and held back from background upload until the camera closes. */
-  trayIds: string[];
   setPhotos: (photos: Photo[], forPersonId: string) => void;
   /** Adds a finished capture (id already assigned — see utils/photos newLocalPhotoId) to the top. */
   addPhoto: (photo: Photo) => void;
@@ -27,6 +25,7 @@ interface PhotoState {
   removePhotos: (ids: string[]) => void;
   markAllSynced: () => void;
   markSynced: (ids: string[]) => void;
+  requestUpload: (ids: string[]) => void;
   /** Photo id → file URI of its small preview saved on this phone. */
   setLocalThumbs: (thumbs: Record<string, string>) => void;
   setPhotoMedia: (id: string, photo: Photo) => void;
@@ -36,8 +35,6 @@ interface PhotoState {
   setInventoryId: (id: string, inventoryId: string | null) => void;
   setSyncStatus: (id: string, status: PhotoSyncStatus | null) => void;
   setNoteEditingIds: (ids: string[]) => void;
-  addToTray: (id: string) => void;
-  clearTray: () => void;
   clear: () => void;
 }
 
@@ -47,7 +44,6 @@ export const usePhotoStore = create<PhotoState>(set => ({
   loadedFor: null,
   syncStatus: {},
   noteEditingIds: [],
-  trayIds: [],
   setPhotos: (photos, forPersonId) => set({ photos, loaded: true, loadedFor: forPersonId }),
   addPhoto: photo => set(state => ({ photos: [photo, ...state.photos] })),
   removePhotos: ids => set(state => ({ photos: state.photos.filter(photo => !ids.includes(photo.id)) })),
@@ -80,6 +76,12 @@ export const usePhotoStore = create<PhotoState>(set => ({
     set(state => ({
       photos: state.photos.map(photo => (ids.includes(photo.id) ? { ...photo, synced: true } : photo)),
     })),
+  requestUpload: ids =>
+    set(state => ({
+      photos: state.photos.map(photo =>
+        ids.includes(photo.id) ? { ...photo, uploadRequested: true } : photo
+      ),
+    })),
   setNote: (id, note) =>
     set(state => ({
       photos: state.photos.map(photo => {
@@ -102,10 +104,7 @@ export const usePhotoStore = create<PhotoState>(set => ({
       return { syncStatus: status ? { ...rest, [id]: status } : rest };
     }),
   setNoteEditingIds: ids => set({ noteEditingIds: ids }),
-  addToTray: id => set(state => (state.trayIds.includes(id) ? state : { trayIds: [id, ...state.trayIds] })),
-  clearTray: () => set({ trayIds: [] }),
-  clear: () =>
-    set({ photos: [], loaded: false, loadedFor: null, syncStatus: {}, noteEditingIds: [], trayIds: [] }),
+  clear: () => set({ photos: [], loaded: false, loadedFor: null, syncStatus: {}, noteEditingIds: [] }),
 }));
 
 export const selectPendingPhotos = (state: PhotoState): Photo[] => state.photos.filter(p => !p.synced);

@@ -87,9 +87,10 @@ export default function PhotoNoteSheet({
 
   const count = choices ? selectedIds.length : 1;
   const linkedItem = items.find(item => item.id === linked);
-  const noteProblem = !inventoryOnly && draft.length > PHOTO_NOTE.maxChars
-    ? `Shorten the note to ${PHOTO_NOTE.maxChars} characters.`
-    : null;
+  const noteProblem =
+    !inventoryOnly && draft.length > PHOTO_NOTE.maxChars
+      ? `Shorten the note to ${PHOTO_NOTE.maxChars} characters.`
+      : null;
   const saveDisabled = count === 0 || busy || !!noteProblem;
   const save = async () => {
     if (saveDisabled) return;
@@ -114,7 +115,7 @@ export default function PhotoNoteSheet({
         keyboardShouldPersistTaps="handled"
       >
         <Text style={styles.title}>
-          {inventoryOnly ? 'Link an inventory item' : count === 1 ? 'What are you doing?' : `Note for ${count} captures`}
+          {inventoryOnly ? 'Link an inventory item' : count === 1 ? 'Photo note' : `Note for ${count} photos`}
         </Text>
         {choices && choices.length > 1 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.picks}>
@@ -227,7 +228,11 @@ export default function PhotoNoteSheet({
             </View>
           </>
         )}
-        {error && !noteProblem && <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text>}
+        {error && !noteProblem && (
+          <Text style={styles.error} accessibilityLiveRegion="polite">
+            {error}
+          </Text>
+        )}
         <TouchableOpacity
           style={[styles.save, saveDisabled && styles.saveDisabled]}
           onPress={save}
@@ -236,7 +241,13 @@ export default function PhotoNoteSheet({
           accessibilityRole="button"
         >
           <Text style={styles.saveText}>
-            {count === 0 ? 'Pick at least one' : count > 1 ? `Save to ${count}` : 'Save'}
+            {count === 0
+              ? 'Pick at least one'
+              : inventoryOnly
+                ? 'Save link'
+                : count > 1
+                  ? `Apply note to ${count} photos`
+                  : 'Save note'}
           </Text>
         </TouchableOpacity>
       </ScrollView>
