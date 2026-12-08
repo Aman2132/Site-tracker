@@ -6,9 +6,10 @@ import { closeSession, openSession } from '@/api/sessionsApi';
 import { fetchSitesByIds } from '@/api/sitesApi';
 import { HAS_FIREBASE_CONFIG } from '@/constants/config';
 import { requestActivityRecognitionPermission } from '@/services/activityRecognitionService';
+import { getAttendanceLocation } from '@/services/attendanceLocationService';
 import { requestLocationPermissions } from '@/services/permissionsService';
-import { loadShift, saveShift } from '@/services/shiftStorage';
 import { startSharing, stopSharing } from '@/services/sharingService';
+import { loadShift, saveShift } from '@/services/shiftStorage';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useShiftStore } from '@/store/useShiftStore';
 import { ActiveShift, PersonProfile, Site } from '@/types/domain';
@@ -43,6 +44,7 @@ async function checkInAt(site: Site): Promise<string | null> {
   // Optional: refused just means walking/driving comes from GPS speed alone.
   await requestActivityRecognitionPermission().catch(() => false);
 
+  const location = await getAttendanceLocation();
   const now = Date.now();
   let sessionId = LOCAL_SESSION_ID;
   if (HAS_FIREBASE_CONFIG) {
@@ -61,6 +63,8 @@ async function checkInAt(site: Site): Promise<string | null> {
     reportCheckedInSite(me.id, site.id).catch(warn('site report failed'));
     logEvent(`${me.name} checked in at ${site.name}`, 'info', {
       type: 'checkin',
+      occurredAt: now,
+      ...(location ? { location } : {}),
       personId: me.id,
       siteId: site.id,
     }).catch(warn('activity log failed'));
@@ -75,16 +79,20 @@ async function checkInAt(site: Site): Promise<string | null> {
 async function checkOutNow(): Promise<void> {
   const me = signedInPerson();
   const shift = useShiftStore.getState().active;
+  const location = me && shift ? await getAttendanceLocation() : null;
+  const occurredAt = Date.now();
   await stopSharing().catch(warn('stop sharing failed'));
   if (!me || !shift) return;
 
   if (HAS_FIREBASE_CONFIG) {
     if (shift.sessionId && shift.sessionId !== LOCAL_SESSION_ID) {
-      await closeSession(shift.sessionId, Date.now(), 'signed-off').catch(warn('close session failed'));
+      await closeSession(shift.sessionId, occurredAt, 'signed-off').catch(warn('close session failed'));
     }
     reportCheckedInSite(me.id, null).catch(warn('site report failed'));
     logEvent(`${me.name} checked out of ${shift.siteName}`, 'info', {
       type: 'checkout',
+      occurredAt,
+      ...(location ? { location } : {}),
       personId: me.id,
       siteId: shift.siteId,
     }).catch(warn('activity log failed'));

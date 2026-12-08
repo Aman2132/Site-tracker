@@ -1,0 +1,1 @@
+(()=>{const m=(suffix)=>__r(Array.from(__r.getModules()).find(([i,x])=>(x.verboseName||'').endsWith(suffix))[0]);return JSON.stringify({warmupPromptDisabled:m('src/services/locationService.ts').watchPreciseFix.toString().includes('mayShowUserSettingsDialog: false'),active:!!m('src/store/useShiftStore.ts').useShiftStore.getState().active})})()

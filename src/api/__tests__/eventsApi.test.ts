@@ -76,4 +76,23 @@ describe('logEvent', () => {
       { text: '2 photos uploaded from Ramesh', kind: 'info', at: { '.sv': 'timestamp' } }
     );
   });
+
+  it('persists the original check-in time and GPS details alongside server receipt time', async () => {
+    const location = { lat: 27.7, lng: 85.3, accuracy: 8, capturedAt: 1000 };
+    await logEvent('Checked in', 'info', {
+      type: 'checkin',
+      personId: 'w1',
+      siteId: 's1',
+      occurredAt: 1100,
+      location,
+    });
+    expect(addDoc).toHaveBeenCalledWith(
+      { name: 'events' },
+      expect.objectContaining({
+        occurredAt: 1100,
+        location,
+        at: { '.sv': 'timestamp' },
+      })
+    );
+  });
 });

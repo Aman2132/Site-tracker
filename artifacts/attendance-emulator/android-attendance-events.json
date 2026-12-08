@@ -1,0 +1,121 @@
+[
+  {
+    "id": "B9TJbC0LS80Y90NxK3Zo",
+    "text": "QA Crew checked in at QA Test Site",
+    "kind": "info",
+    "type": "checkin",
+    "occurredAt": 1796720209346,
+    "location": {
+      "lat": 27.7171983,
+      "lng": 85.3239983,
+      "accuracy": 5,
+      "capturedAt": 1796720208373
+    },
+    "personId": "qa-worker",
+    "siteId": "qa-site",
+    "at": 1796720211757
+  },
+  {
+    "id": "Slyc8T8rYAYCFPg4gYIH",
+    "text": "QA Crew checked out of QA Test Site",
+    "kind": "info",
+    "type": "checkout",
+    "occurredAt": 1796720237550,
+    "location": {
+      "lat": 27.7199983,
+      "lng": 85.3299983,
+      "accuracy": 5,
+      "capturedAt": 1796720236391
+    },
+    "personId": "qa-worker",
+    "siteId": "qa-site",
+    "at": 1796720239742
+  },
+  {
+    "id": "TjAxYGwhcDyKk4qB1DvS",
+    "text": "QA Crew checked in at QA Test Site",
+    "kind": "info",
+    "type": "checkin",
+    "occurredAt": 1796720270723,
+    "personId": "qa-worker",
+    "siteId": "qa-site",
+    "at": 1796720272789
+  },
+  {
+    "id": "BWmce2ZQT9AccUh5Zpe1",
+    "text": "QA Crew checked out of QA Test Site",
+    "kind": "info",
+    "type": "checkout",
+    "occurredAt": 1796720297510,
+    "location": {
+      "lat": 27.73,
+      "lng": 85.34,
+      "accuracy": 5,
+      "capturedAt": 1796720295445
+    },
+    "personId": "qa-worker",
+    "siteId": "qa-site",
+    "at": 1796720298229
+  },
+  {
+    "id": "8oV6eFQkA1m3Sa4K5QAn",
+    "text": "QA Crew checked in at QA Test Site",
+    "kind": "info",
+    "type": "checkin",
+    "occurredAt": 1796720303773,
+    "location": {
+      "lat": 27.7349983,
+      "lng": 85.3449983,
+      "accuracy": 5,
+      "capturedAt": 1796720302253
+    },
+    "personId": "qa-worker",
+    "siteId": "qa-site",
+    "at": 1796720305463
+  },
+  {
+    "id": "f9dtH3kKZEkSK0X5ouuc",
+    "text": "QA Crew checked out of QA Test Site",
+    "kind": "info",
+    "type": "checkout",
+    "occurredAt": 1796720379146,
+    "personId": "qa-worker",
+    "siteId": "qa-site",
+    "at": 1796720383750
+  },
+  {
+    "id": "MqTsrXQpnEZvpfQ5M7Ki",
+    "text": "QA Crew checked in at QA Test Site",
+    "kind": "info",
+    "type": "checkin",
+    "occurredAt": 1796720402498,
+    "location": {
+      "lat": 27.7399983,
+      "lng": 85.3499983,
+      "accuracy": 5,
+      "capturedAt": 1796720401514
+    },
+    "personId": "qa-worker",
+    "siteId": "qa-site",
+    "at": 1796720405108
+  },
+  {
+    "id": "ncC04ON7nGcO2udsyj7h",
+    "text": "QA Crew paused sharing",
+    "kind": "warn",
+    "type": "pause",
+    "personId": "qa-worker",
+    "siteId": "qa-site",
+    "at": 1796720279927
+  },
+  {
+    "id": "rAYazJ00CRqOhs8GR2gR",
+    "text": "QA Crew checked out of QA Test Site",
+    "kind": "info",
+    "type": "checkout",
+    "occurredAt": 1796720601639,
+    "personId": "qa-worker",
+    "siteId": "qa-site",
+    "at": 1796720603512
+  }
+]

@@ -1,0 +1,9 @@
+const readline=require('node:readline'),fs=require('node:fs'),path=require('node:path');
+const env={};for(const line of fs.readFileSync(path.resolve(__dirname,'../../.env'),'utf8').split(/\r?\n/)){const m=/^([A-Z_]+)=(.*)$/.exec(line);if(m)env[m[1]]=m[2].replace(/^['"]|['"]$/g,'')}
+console.log('Ready for credentials; input is not echoed or saved.');if(process.stdin.isTTY)process.stdin.setRawMode(true);
+readline.createInterface({input:process.stdin,terminal:false}).once('line',async line=>{try{
+ const credentials=JSON.parse(line);const auth=await(await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${env.EXPO_PUBLIC_FIREBASE_API_KEY}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...credentials,returnSecureToken:true})})).json();if(!auth.idToken)throw new Error('Authentication failed');
+ const since=Math.floor((Date.now()+20700000)/86400000)*86400000-20700000-6*86400000;
+ const q={from:[{collectionId:'events'}],where:{compositeFilter:{op:'AND',filters:[{fieldFilter:{field:{fieldPath:'personId'},op:'EQUAL',value:{stringValue:auth.localId}}},{fieldFilter:{field:{fieldPath:'occurredAt'},op:'GREATER_THAN_OR_EQUAL',value:{integerValue:String(since)}}}]}},orderBy:[{field:{fieldPath:'occurredAt'},direction:'DESCENDING'}]};
+ const r=await fetch(`https://firestore.googleapis.com/v1/projects/${env.EXPO_PUBLIC_FIREBASE_PROJECT_ID}/databases/(default)/documents:runQuery`,{method:'POST',headers:{Authorization:`Bearer ${auth.idToken}`,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:q})});const data=await r.json();const result={status:r.status,records:Array.isArray(data)?data.filter(d=>d.document).length:null,error:data.error?.status,message:data.error?.message};fs.writeFileSync(path.join(__dirname,'history-query-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));process.exit(0);
+ }catch(e){console.log(e.message);process.exit(1)}});

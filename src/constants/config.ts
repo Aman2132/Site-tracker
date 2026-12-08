@@ -6,6 +6,11 @@
 
 export const LOCATION_TASK_NAME = 'site-tracker-location-task';
 
+export const ATTENDANCE_LOCATION = {
+  timeoutMs: 8_000,
+  maxAgeMs: 30_000,
+};
+
 export const LOCATION_TRACKING = {
   /** How often the OS is asked to wake the background task, in ms. */
   timeIntervalMs: 15_000,

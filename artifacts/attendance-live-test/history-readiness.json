@@ -1,0 +1,43 @@
+{
+  "queryReady": true,
+  "records": 2,
+  "indexReadStatus": 200,
+  "indexes": [
+    {
+      "name": "projects/site-tracker-2b786/databases/(default)/collectionGroups/photos/indexes/CICAgOjXh4EK",
+      "state": "READY",
+      "fields": [
+        {
+          "fieldPath": "personId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "takenAt",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "name": "projects/site-tracker-2b786/databases/(default)/collectionGroups/events/indexes/CICAgJiUpoMK",
+      "state": "READY",
+      "fields": [
+        {
+          "fieldPath": "personId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "occurredAt",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESCENDING"
+        }
+      ]
+    }
+  ]
+}

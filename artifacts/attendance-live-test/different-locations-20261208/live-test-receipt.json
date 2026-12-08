@@ -1,0 +1,48 @@
+{
+  "project": "site-tracker-2b786",
+  "accountName": "Testing",
+  "siteName": "Test Siite",
+  "events": [
+    {
+      "id": "sDHknGB2AVA7CrQdRhvu",
+      "type": "checkout",
+      "personId": "wvoFNVCDZCSOKYPTAJ0AE0CD8ru2",
+      "siteId": "CJNgOKBxhgJ78MUYE8Nz",
+      "occurredAt": 1796727776394,
+      "location": {
+        "lat": 28.2095983,
+        "lng": 83.9856,
+        "accuracy": 5,
+        "capturedAt": 1796727776026
+      },
+      "text": "Testing checked out of Test Siite"
+    },
+    {
+      "id": "UjZxTC3MA9T5kpQeSski",
+      "type": "checkin",
+      "personId": "wvoFNVCDZCSOKYPTAJ0AE0CD8ru2",
+      "siteId": "CJNgOKBxhgJ78MUYE8Nz",
+      "occurredAt": 1796727741058,
+      "location": {
+        "lat": 27.7171983,
+        "lng": 85.3239983,
+        "accuracy": 5,
+        "capturedAt": 1796727740999
+      },
+      "text": "Testing checked in at Test Siite"
+    }
+  ],
+  "sessions": [
+    {
+      "id": "ryXzkcudhuUsCcr0dq3q",
+      "personId": "wvoFNVCDZCSOKYPTAJ0AE0CD8ru2",
+      "siteId": "CJNgOKBxhgJ78MUYE8Nz",
+      "start": 1796727741058,
+      "endReason": "signed-off",
+      "end": 1796727776394
+    }
+  ],
+  "verified": true,
+  "checkedAt": 1796727790442,
+  "mapQueryReady": true
+}

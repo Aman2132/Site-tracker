@@ -31,6 +31,12 @@ export interface GeoFix extends GeoPoint {
   altitude?: number;
 }
 
+/** A fresh GPS reading captured for a check-in or check-out. */
+export interface AttendanceLocation extends GeoPoint {
+  accuracy: number;
+  capturedAt: number;
+}
+
 /** A background-tracking fix — adds the activity signal a one-shot GeoFix doesn't need. */
 export interface TrackedFix extends GeoFix {
   kind: ActivityKind;
@@ -211,6 +217,8 @@ export interface AppEvent {
   type?: EventType;
   personId?: string;
   siteId?: string;
+  occurredAt?: number;
+  location?: AttendanceLocation;
 }
 
 export interface LocationPermissionState {

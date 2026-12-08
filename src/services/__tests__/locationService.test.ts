@@ -132,6 +132,10 @@ describe('watchPreciseFix', () => {
     const onUpdate = jest.fn();
 
     const stop = watchPreciseFix(onUpdate);
+    expect(Location.watchPositionAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ mayShowUserSettingsDialog: false }),
+      expect.any(Function)
+    );
     await Promise.resolve();
 
     emit({ coords: { latitude: 27.7, longitude: 85.3, accuracy: null } });

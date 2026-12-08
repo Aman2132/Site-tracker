@@ -187,6 +187,16 @@ flowchart TD
 
 Hours on the dashboard come from these `sessions`.
 
+Check-in and check-out activity events also store `occurredAt` (the action time) and an optional
+`location: {lat, lng, accuracy, capturedAt}`. `attendanceLocationService` requests a fresh high-accuracy
+fix, accepts readings no older than 30 seconds and waits at most 8 seconds. No cached tracking position is substituted.
+Missing GPS does not prevent attendance; the event is saved without a location. Checkout while paused is recorded too;
+when location services are off, GPS collection is skipped. Attendance requests and the foreground GPS watch disable Android's settings-resolution dialog so retries cannot cover the check-out controls.
+pause/resume are separate event types and never become map check-in/out markers.
+The dashboard crew profile uses a dedicated per-person event subscription for Today / Last 7 days in Nepal time,
+independent of the global activity feed limit. Older records have no historical coordinates to display.
+Deploy the `events` personId/occurredAt composite index and updated event validation rules from this repo.
+
 ### 6.3 Live location (`locationService`, `sharingService`, `useLocationSharingController`)
 
 | | Background tracking | Camera-screen watch (`watchPreciseFix`) |
@@ -282,7 +292,7 @@ Own name and avatar (160 px JPEG stored inline as a data URI ≤150 KB on the pr
 | `PresenceSession` | Firestore `sessions/{id}`: `personId, siteId, start, end?, endReason` |
 | `Photo` | Firestore `photos/{id}` stores capture metadata and URLs for originals and optional thumbnails in R2 or legacy Supabase. The phone keeps its SQLite `photos` table (`viewer_id, id, origin, taken_at, data JSON`). |
 | `DeletedPhoto` | Firestore `deletedPhotos/{id}`: `personId, takenAt, deletedAt` |
-| `AppEvent` | Firestore `events/{id}`: `text, kind info|warn, type checkin|checkout|pause|resume|upload|battery|crew|site, personId, siteId, at` |
+| `AppEvent` | Firestore `events/{id}`: `text, kind info|warn, type checkin|checkout|pause|resume|upload|battery|crew|site, personId, siteId, at`; check-in/out also store `occurredAt` and optional GPS `location` |
 | `InventoryEntry` | Firestore `inventory/{id}`; outbox copy in AsyncStorage |
 | `ActiveShift` | AsyncStorage per person (`siteId, siteName, checkedInAt, sessionId, paused`) |
 | Push token | Firestore `pushTokens/{uid}` (nothing sends pushes yet) |
@@ -330,7 +340,7 @@ Screens and most components have no tests. The 2026-10-09 E2E report is `docs/te
 | `positions/{uid}.siteId` | writes while checked in | reads; clears on site delete |
 | `photos` fields (`uri,thumbUrl,width,height,siteId,personId,personName,task,note,inventoryId,mediaType`) | reads and submits capture metadata | upload API verifies R2 files and writes metadata; dashboard reads and deletes the file, thumbnail and record |
 | `deletedPhotos` | reads + removes local copy | writes tombstone |
-| `events` shape | writes | reads, appends |
+| `events` shape (check-in/out include `occurredAt`, optional `location: {lat,lng,accuracy,capturedAt}`) | writes | reads, appends; per-person history query for map filters |
 | `inventory` | creates, usage | edits, deletes |
 | Constants kept equal | `BATTERY.lowLevel` 0.2, `GEOTAG_ACCURACY.goodMeters` 20, stale 3 min | `LOW_BATTERY`, `GOOD_ACCURACY_M`, `STALE_AFTER_MS` |
 

@@ -135,6 +135,8 @@ export function watchPreciseFix(onUpdate: (fix: GeoFix) => void): () => void {
     Location.watchPositionAsync(
       {
         accuracy: Location.Accuracy.BestForNavigation,
+        // GPS warm-up/retries must not open settings dialogs over check-out.
+        mayShowUserSettingsDialog: false,
         timeInterval: GEOTAG_ACCURACY.watchIntervalMs,
         distanceInterval: 0,
       },

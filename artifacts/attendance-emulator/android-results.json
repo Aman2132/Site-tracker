@@ -1,0 +1,31 @@
+{
+  "results": [
+    {
+      "name": "GPS check-in at injected arrival position",
+      "pass": true
+    },
+    {
+      "name": "GPS check-out at a different departure position",
+      "pass": true
+    },
+    {
+      "name": "Check-out while sharing paused retains its own GPS record",
+      "pass": true
+    },
+    {
+      "name": "GPS-off check-out completes without a location-settings dialog",
+      "pass": true
+    },
+    {
+      "name": "GPS records retain valid accuracy and fresh measurement times",
+      "pass": true
+    },
+    {
+      "name": "Four check-ins and four check-outs attributed to the test user",
+      "pass": true
+    }
+  ],
+  "checkins": 4,
+  "checkouts": 4,
+  "gpsSnapshots": 5
+}

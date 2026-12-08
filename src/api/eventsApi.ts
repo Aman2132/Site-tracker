@@ -2,7 +2,7 @@ import { addDoc, collection, limit, onSnapshot, orderBy, query, serverTimestamp 
 
 import { firestore } from './firebaseClient';
 
-import { AppEvent, EventKind, EventType } from '@/types/domain';
+import { AppEvent, AttendanceLocation, EventKind, EventType } from '@/types/domain';
 
 const EVENTS_COLLECTION = 'events';
 const MAX_EVENTS = 100;
@@ -33,6 +33,8 @@ export function subscribeToEvents(
             type?: EventType;
             personId?: string;
             siteId?: string;
+            occurredAt?: number;
+            location?: AttendanceLocation;
           };
           const at = typeof data.at === 'number' ? data.at : (data.at?.toMillis() ?? Date.now());
           return {
@@ -43,6 +45,8 @@ export function subscribeToEvents(
             ...(data.type ? { type: data.type } : {}),
             ...(data.personId ? { personId: data.personId } : {}),
             ...(data.siteId ? { siteId: data.siteId } : {}),
+            ...(data.occurredAt != null ? { occurredAt: data.occurredAt } : {}),
+            ...(data.location ? { location: data.location } : {}),
           };
         })
       );
@@ -56,6 +60,8 @@ export interface EventDetails {
   type?: EventType;
   personId?: string;
   siteId?: string;
+  occurredAt?: number;
+  location?: AttendanceLocation;
 }
 
 /** Persists a new activity event so it reaches every device watching the feed. */

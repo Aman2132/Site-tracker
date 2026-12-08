@@ -5,13 +5,17 @@ import { fetchPersonProfile, reportCheckedInSite, reportPauseState } from '@/api
 import { closeSession, openSession } from '@/api/sessionsApi';
 import { fetchSitesByIds } from '@/api/sitesApi';
 import { endShiftOnSignOut, useShiftController } from '@/controllers/useShiftController';
+import { getAttendanceLocation } from '@/services/attendanceLocationService';
 import { requestLocationPermissions } from '@/services/permissionsService';
-import { loadShift, saveShift } from '@/services/shiftStorage';
 import { startSharing, stopSharing } from '@/services/sharingService';
+import { loadShift, saveShift } from '@/services/shiftStorage';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useShiftStore } from '@/store/useShiftStore';
 
 jest.mock('@/constants/config', () => ({ HAS_FIREBASE_CONFIG: true }));
+jest.mock('@/services/attendanceLocationService', () => ({
+  getAttendanceLocation: jest.fn(async () => null),
+}));
 jest.mock('@/api/eventsApi', () => ({ logEvent: jest.fn(async () => undefined) }));
 jest.mock('@/api/peopleApi', () => ({
   fetchPersonProfile: jest.fn(),
@@ -52,6 +56,7 @@ beforeEach(() => {
   (fetchPersonProfile as jest.Mock).mockResolvedValue({ siteIds: ['site-1'] });
   (fetchSitesByIds as jest.Mock).mockResolvedValue([site]);
   (requestLocationPermissions as jest.Mock).mockResolvedValue({ granted: true, background: true });
+  jest.mocked(getAttendanceLocation).mockResolvedValue(null);
 });
 
 async function mounted() {
@@ -125,6 +130,64 @@ describe('useShiftController', () => {
 
     await act(() => result.current.checkOut());
 
+    expect(result.current.active).toBeNull();
+  });
+
+  it('records independent GPS fixes for check-in and check-out', async () => {
+    const arrival = { lat: 27.7, lng: 85.3, accuracy: 8, capturedAt: Date.now() };
+    const departure = { ...arrival, lat: 27.8, accuracy: 12 };
+    jest.mocked(getAttendanceLocation).mockResolvedValueOnce(arrival).mockResolvedValueOnce(departure);
+    const { result } = await mounted();
+    await act(() => result.current.checkIn(site));
+    await act(() => result.current.checkOut());
+    expect(logEvent).toHaveBeenCalledWith(
+      expect.any(String),
+      'info',
+      expect.objectContaining({
+        type: 'checkin',
+        personId: 'w1',
+        location: arrival,
+        occurredAt: expect.any(Number),
+      })
+    );
+    expect(logEvent).toHaveBeenCalledWith(
+      expect.any(String),
+      'info',
+      expect.objectContaining({
+        type: 'checkout',
+        personId: 'w1',
+        location: departure,
+        occurredAt: expect.any(Number),
+      })
+    );
+  });
+
+  it('records a checkout while paused even though no session is open', async () => {
+    const { result } = await mounted();
+    await act(() => result.current.checkIn(site));
+    act(() =>
+      useShiftStore.setState({
+        active: { ...useShiftStore.getState().active!, paused: true, sessionId: null },
+      })
+    );
+    const location = { lat: 27.7, lng: 85.3, accuracy: 10, capturedAt: Date.now() };
+    jest.mocked(getAttendanceLocation).mockResolvedValueOnce(location);
+    await act(() => result.current.checkOut());
+    expect(logEvent).toHaveBeenCalledWith(
+      expect.any(String),
+      'info',
+      expect.objectContaining({ type: 'checkout', location })
+    );
+    expect(result.current.active).toBeNull();
+  });
+
+  it('allows checkout without GPS and records the time without inventing a location', async () => {
+    const { result } = await mounted();
+    await act(() => result.current.checkIn(site));
+    await act(() => result.current.checkOut());
+    const details = jest.mocked(logEvent).mock.calls.find(call => call[2]?.type === 'checkout')?.[2];
+    expect(details?.occurredAt).toEqual(expect.any(Number));
+    expect(details).not.toHaveProperty('location');
     expect(result.current.active).toBeNull();
   });
 

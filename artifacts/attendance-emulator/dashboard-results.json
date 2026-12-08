@@ -1,0 +1,11 @@
+{
+  "today": "Check-in & check-out locations\n\nRecorded GPS locations · Nepal time\n\nDirections\nToday\nLast 7 days\nQC\nIN\nIN\nOUT\nOUT\nIN\n+\n−\n Leaflet | © OpenStreetMap contributors\nCheck-in\nCheck-out\nInitials: last known location\nChecked out · Tue, 8 Dec · 2:48 pm\nQA Test Site · Location unavailable\nChecked in · Tue, 8 Dec · 2:45 pm\nQA Test Site · GPS ±5 m\nChecked out · Tue, 8 Dec · 2:44 pm\nQA Test Site · Location unavailable\nChecked in · Tue, 8 Dec · 2:43 pm\nQA Test Site · GPS ±5 m\nChecked out · Tue, 8 Dec · 2:43 pm\nQA Test Site · GPS ±5 m\nChecked in · Tue, 8 Dec · 2:42 pm\nQA Test Site · Location unavailable\nChecked out · Tue, 8 Dec · 2:42 pm\nQA Test Site · GPS ±5 m\nChecked in · Tue, 8 Dec · 2:41 pm\nQA Test Site · GPS ±5 m",
+  "week": "Check-in & check-out locations\n\nRecorded GPS locations · Nepal time\n\nDirections\nToday\nLast 7 days\nQC\nIN\nIN\nOUT\nOUT\nIN\nOUT\nIN\n+\n−\n Leaflet | © OpenStreetMap contributors\nCheck-in\nCheck-out\nInitials: last known location\nChecked out · Tue, 8 Dec · 2:48 pm\nQA Test Site · Location unavailable\nChecked in · Tue, 8 Dec · 2:45 pm\nQA Test Site · GPS ±5 m\nChecked out · Tue, 8 Dec · 2:44 pm\nQA Test Site · Location unavailable\nChecked in · Tue, 8 Dec · 2:43 pm\nQA Test Site · GPS ±5 m\nChecked out · Tue, 8 Dec · 2:43 pm\nQA Test Site · GPS ±5 m\nChecked in · Tue, 8 Dec · 2:42 pm\nQA Test Site · Location unavailable\nChecked out · Tue, 8 Dec · 2:42 pm\nQA Test Site · GPS ±5 m\nChecked in · Tue, 8 Dec · 2:41 pm\nQA Test Site · GPS ±5 m\nChecked out · Sun, 6 Dec · 3:44 pm\nQA Test Site · GPS ±8 m\nChecked in · Sun, 6 Dec · 2:44 pm\nQA Test Site · GPS ±8 m",
+  "todayRows": 8,
+  "todayPins": 5,
+  "weekRows": 10,
+  "weekPins": 7,
+  "popup": "Checked in\nTue, 8 Dec · 2:45 pm\nQA Test Site\nGPS ±5 m\n27.739998, 85.349998",
+  "mobileOverflow": false,
+  "errors": []
+}

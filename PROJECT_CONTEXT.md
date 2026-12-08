@@ -59,6 +59,8 @@ finish the reply with one line (short, to respect the short-reply rule), e.g.:
 
 | Date       | Change                                                                                                                          | Docs updated  |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| 2026-12-08 | Android emulator testing found location-settings prompts covering checkout with GPS off; attendance now skips disabled GPS and location requests/watch retries suppress settings dialogs. | yes |
+| 2026-12-08 | Added fresh GPS snapshots to check-in/out activity events, validation rules and a per-person history index for dashboard Today / Last 7 days map markers. | yes |
 | 2026-12-08 | Restored the camera's continuously visible GPS accuracy meter, including after a location fix is acquired. | yes |
 | 2026-12-08 | Fixed missing local-photo records during note stamping: restore metadata before edits/uploads, reject failed saves, and protect local rows from remote-cache ID collisions. | yes |
 | 2026-12-08 | Replaced the camera tray with immediate single-photo preview, optional note editing, explicit Upload and Upload later; kept local drafts and approved-upload retries. | yes |

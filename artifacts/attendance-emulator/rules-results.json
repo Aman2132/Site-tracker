@@ -1,0 +1,44 @@
+[
+  {
+    "name": "valid-own-location",
+    "expected": 200,
+    "status": 200,
+    "pass": true
+  },
+  {
+    "name": "invalid-latitude",
+    "expected": 403,
+    "status": 403,
+    "pass": true
+  },
+  {
+    "name": "invalid-accuracy",
+    "expected": 403,
+    "status": 403,
+    "pass": true
+  },
+  {
+    "name": "spoof-other-person",
+    "expected": 403,
+    "status": 403,
+    "pass": true
+  },
+  {
+    "name": "missing-action-time",
+    "expected": 403,
+    "status": 403,
+    "pass": true
+  },
+  {
+    "name": "gps-unavailable",
+    "expected": 200,
+    "status": 200,
+    "pass": true
+  },
+  {
+    "name": "legacy-event",
+    "expected": 200,
+    "status": 200,
+    "pass": true
+  }
+]

@@ -36,6 +36,15 @@ service cloud.firestore {
       return isActive() && me().appRole == 'supervisor';
     }
 
+    function validAttendanceLocation(location) {
+      return location is map
+        && location.keys().hasOnly(['lat', 'lng', 'accuracy', 'capturedAt'])
+        && location.lat is number && location.lat >= -90 && location.lat <= 90
+        && location.lng is number && location.lng >= -180 && location.lng <= 180
+        && location.accuracy is number && location.accuracy >= 0
+        && location.capturedAt is number;
+    }
+
     // Roster: read by anyone signed in (the crew list + names are shared
     // context). Owner accounts are created by the seed script only.
     //
@@ -355,7 +364,12 @@ service cloud.firestore {
     // removes events older than a chosen age); nobody can edit.
     match /events/{eventId} {
       allow read: if signedIn();
-      allow create: if isActive();
+      allow create: if isActive()
+        && ((!('occurredAt' in request.resource.data) && !('location' in request.resource.data))
+          || (request.resource.data.personId == request.auth.uid
+            && request.resource.data.type in ['checkin', 'checkout']
+            && request.resource.data.occurredAt is number
+            && (!('location' in request.resource.data) || validAttendanceLocation(request.resource.data.location))));
       allow update: if false;
       allow delete: if isSuperadmin();
     }
