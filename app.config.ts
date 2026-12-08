@@ -16,7 +16,7 @@ const config: ExpoConfig = {
   // Deep-link scheme expo-dev-client's launcher uses to hand a chosen dev
   // server URL back to the app (sitetracker://expo-development-client/?url=...).
   scheme: 'sitetracker',
-  version: '1.0.0',
+  version: '1.0.1',
   orientation: 'portrait',
   // The UI is a fixed light design with no dark palette, so pin it. 'automatic'
   // would flip native dialogs/keyboards dark on a dark-mode phone under light screens.
@@ -24,6 +24,7 @@ const config: ExpoConfig = {
   icon: './assets/icon.png',
   android: {
     package: 'com.sitetracker.app',
+    versionCode: 1,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       backgroundColor: '#1c4ff0',
@@ -37,6 +38,7 @@ const config: ExpoConfig = {
     ],
   },
   plugins: [
+    './scripts/withAndroidBuilds.cjs',
     [
       // The top-level `splash` key no longer exists; the splash is configured
       // through this plugin only.

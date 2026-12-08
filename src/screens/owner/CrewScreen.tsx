@@ -41,7 +41,12 @@ export default function CrewScreen() {
         keyExtractor={item => item.id}
         contentContainerStyle={styles.list}
         refreshControl={
-          <RefreshControl refreshing={crew.refreshing} onRefresh={crew.refresh} colors={[colors.primary]} />
+          <RefreshControl
+            refreshing={crew.refreshing}
+            onRefresh={crew.refresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
         }
         ListEmptyComponent={!crew.loaded && !crew.refreshError && !crew.refreshing ? <LoadingView /> : null}
         renderItem={({ item }) => (
@@ -63,6 +68,7 @@ export default function CrewScreen() {
               person={person}
               isMe={crew.selectedIsMe}
               canChangeRole={crew.canChangeRole}
+              assignableRoles={crew.assignableRoles}
               saving={crew.saving}
               error={crew.error}
               onSaveJobTitle={jobTitle => crew.saveJobTitle(person, jobTitle)}

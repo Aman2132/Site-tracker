@@ -4,7 +4,7 @@
  * in, only src/api/* should need to change.
  */
 
-export type Role = 'owner' | 'worker' | 'superadmin';
+export type Role = 'owner' | 'worker' | 'supervisor' | 'superadmin';
 
 /**
  * Coarse activity signal: from Android's activity recognition when it has a
@@ -164,6 +164,8 @@ export interface Photo {
   /** The person's own inventory entry this photo is proof for (`inventory/{id}`). Set before upload only. */
   inventoryId?: string;
   synced: boolean;
+  /** Local-only: the user tapped Upload. Absent/false means draft, including older pending captures. */
+  uploadRequested?: boolean;
   /** Site the person was checked in at when this was captured. Absent when not checked in. */
   siteId?: string;
   /** Pixel size of the original, for the dashboard's gallery layout. Absent on older captures. */
@@ -262,8 +264,34 @@ export interface InventoryEntry {
   usage?: UsageLogEntry[];
   /** Set by the admin dashboard when an owner changes the entry. */
   editedAt?: number;
+  /** Set when a supervisor creates, edits, or logs usage on this entry (cleared when reviewed by admin). */
+  supervisorUpdatedAt?: number;
+  supervisorUpdatedBy?: string;
+  supervisorUpdatedById?: string;
+  supervisorUpdateSummary?: string;
+  supervisorReviewedAt?: number;
   /** True while the phone has saved it but the server hasn't confirmed it yet. Never stored. */
   pending?: boolean;
+}
+
+/** One site-level stock allocation created by an admin from project stock (`siteInventory/{id}`). */
+export interface SiteInventoryAllocation {
+  id: string;
+  projectId: string;
+  projectItemId: string;
+  siteId: string;
+  name: string;
+  unit: string;
+  quantity: number;
+  usedQuantity: number;
+  allocatedAt: number;
+  editedAt?: number;
+  supervisorUpdatedAt?: number;
+  supervisorUpdatedBy?: string;
+  supervisorUpdatedById?: string;
+  supervisorUpdateSummary?: string;
+  supervisorNote?: string;
+  supervisorReviewedAt?: number;
 }
 
 /** What the crew fill in; the rest is stamped by the controller. */

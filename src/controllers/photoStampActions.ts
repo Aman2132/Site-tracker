@@ -1,5 +1,5 @@
 import { deleteLocalFiles } from '@/services/localMediaService';
-import { setLocalPhotoMedia } from '@/services/photoQueueStorage';
+import { addLocalPhoto, setLocalPhotoMedia } from '@/services/photoQueueStorage';
 import { renderPhotoStamp } from '@/services/photoStampService';
 import { usePhotoStore } from '@/store/usePhotoStore';
 import { Photo } from '@/types/domain';
@@ -14,7 +14,11 @@ export function refreshPhotoStamp(capture: Photo): Promise<Photo> {
     .catch(() => capture)
     .then(async () => {
       const photo = usePhotoStore.getState().photos.find(p => p.id === capture.id) ?? capture;
-      if (photo.synced || !needsPhotoStamp(photo)) return photo;
+      if (photo.synced) return photo;
+      // Older builds could publish a preview after a failed SQLite insert.
+      // Restore its metadata from the retained capture before replacing any files.
+      if (photo.localStamp) await addLocalPhoto(photo);
+      if (!needsPhotoStamp(photo)) return photo;
       const rendered = await renderPhotoStamp(photo);
       try {
         // A strict write: never discard the currently referenced file if SQLite fails.

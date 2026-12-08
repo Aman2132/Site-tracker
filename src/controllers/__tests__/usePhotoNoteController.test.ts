@@ -4,6 +4,8 @@ import { refreshPhotoStamp } from '@/controllers/photoStampActions';
 import { usePhotoNoteController } from '@/controllers/usePhotoNoteController';
 import { setLocalPhotoInventory, setLocalPhotoNote } from '@/services/photoQueueStorage';
 import { countPhotoStampNoteLines } from '@/services/photoStampService';
+import { useAuthStore } from '@/store/useAuthStore';
+import { useInventoryStore } from '@/store/useInventoryStore';
 import { usePhotoStore } from '@/store/usePhotoStore';
 import { Photo } from '@/types/domain';
 
@@ -15,6 +17,7 @@ jest.mock('@/constants/config', () => ({
 }));
 jest.mock('@/services/photoStampService', () => ({ countPhotoStampNoteLines: jest.fn() }));
 jest.mock('@/services/photoQueueStorage', () => ({
+  addLocalPhoto: jest.fn(async () => undefined),
   setLocalPhotoNote: jest.fn(async () => undefined),
   setLocalPhotoInventory: jest.fn(async () => undefined),
 }));
@@ -39,6 +42,23 @@ beforeEach(() => {
   jest.clearAllMocks();
   usePhotoStore.getState().clear();
   usePhotoStore.setState({ photos: [photo], noteEditingIds: [photo.id] });
+  useAuthStore.setState({
+    profile: { id: 'worker', name: 'Crew Member', role: 'Mason', appRole: 'worker', color: '#1a73e8' },
+  });
+  useInventoryStore.setState({
+    entries: [
+      {
+        id: 'inv-1',
+        personId: 'worker',
+        personName: 'Crew Member',
+        siteId: 's1',
+        name: 'Cement',
+        quantity: 20,
+        unit: 'bags',
+        receivedAt: 1,
+      },
+    ],
+  });
 });
 
 it('persists the final note before regenerating the stamped image', async () => {
@@ -71,6 +91,27 @@ it('prevents editing an image already being uploaded', async () => {
   await act(() => result.current.saveNote('Too late', null, null));
   expect(setLocalPhotoNote).not.toHaveBeenCalled();
   expect(refreshPhotoStamp).not.toHaveBeenCalled();
+});
+
+it('blocks plain workers from linking or consuming inventory, and allows supervisors', async () => {
+  const { result } = renderHook(() => usePhotoNoteController());
+  expect(result.current.linkable).toEqual([]);
+  await act(async () => {
+    expect(await result.current.saveNote('Note', 'inv-1', 5)).toMatch(/Only supervisors/);
+  });
+
+  act(() => {
+    useAuthStore.setState({
+      profile: {
+        id: 'worker',
+        name: 'Site Supervisor',
+        role: 'Supervisor',
+        appRole: 'supervisor',
+        color: '#1a73e8',
+      },
+    });
+  });
+  expect(result.current.linkable.map(e => e.id)).toEqual(['inv-1']);
 });
 
 it('rejects a note over 120 characters before writing or stamping it', async () => {

@@ -134,16 +134,27 @@ describe('useCrewManagementController', () => {
     expect(logAdminAction).not.toHaveBeenCalled();
   });
 
-  it('offers the role toggle only to a superadmin, never on themselves or another superadmin', () => {
+  it('lets an owner toggle worker <-> supervisor, and a superadmin change any non-superadmin role', () => {
     const boss = person({ id: 'super-1', name: 'Boss', appRole: 'superadmin' });
-    (useCrewTrackingController as jest.Mock).mockReturnValue({ people: [ramesh, admin, boss], loaded: true });
+    const otherOwner = person({ id: 'owner-2', name: 'Other Admin', appRole: 'owner' });
+    (useCrewTrackingController as jest.Mock).mockReturnValue({
+      people: [ramesh, admin, otherOwner, boss],
+      loaded: true,
+    });
     const { result } = renderHook(() => useCrewManagementController());
 
     act(() => result.current.select('worker-1'));
+    expect(result.current.canChangeRole).toBe(true);
+    expect(result.current.assignableRoles).toEqual(['worker', 'supervisor']);
+
+    act(() => result.current.select('owner-2'));
     expect(result.current.canChangeRole).toBe(false);
 
     useAuthStore.setState({ profile: { ...boss, role: 'Boss', appRole: 'superadmin' } });
     act(() => result.current.select('worker-1'));
+    expect(result.current.canChangeRole).toBe(true);
+    expect(result.current.assignableRoles).toEqual(['worker', 'supervisor', 'owner']);
+    act(() => result.current.select('owner-2'));
     expect(result.current.canChangeRole).toBe(true);
     act(() => result.current.select('super-1'));
     expect(result.current.canChangeRole).toBe(false);

@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { subscribeToEvents } from '@/api/eventsApi';
 import { ACTIVITY_FEED, HAS_FIREBASE_CONFIG } from '@/constants/config';
 import { SEED_EVENTS } from '@/constants/mockData';
+import { refreshOwnProfile } from '@/controllers/refreshOwnProfile';
 import { useCrewTrackingController } from '@/controllers/useCrewTrackingController';
+import { usePullToRefresh } from '@/controllers/usePullToRefresh';
 import { useSiteNamesController } from '@/controllers/useSiteNamesController';
 import { useEventStore } from '@/store/useEventStore';
 import { AppEvent } from '@/types/domain';
@@ -43,11 +45,47 @@ function wireEventsSubscriptionOnce(
   });
 }
 
+const REFRESH_TIMEOUT_MS = 5000;
+
 /** Closes the live feed before sign-out; see stopCrewSubscription. */
 export function stopEventsSubscription(): void {
   unsubscribeEvents?.();
   unsubscribeEvents = null;
   eventsSubscriptionWired = false;
+}
+
+function refreshEventsSubscription(
+  setEvents: (events: ReturnType<typeof useEventStore.getState>['events']) => void
+): Promise<void> {
+  if (!HAS_FIREBASE_CONFIG) {
+    setEvents(SEED_EVENTS);
+    return Promise.resolve();
+  }
+  stopEventsSubscription();
+  eventsSubscriptionWired = true;
+  return new Promise(resolve => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve();
+    };
+    timer = setTimeout(settle, REFRESH_TIMEOUT_MS);
+    unsubscribeEvents = subscribeToEvents(
+      nextEvents => {
+        setEvents(nextEvents);
+        settle();
+      },
+      error => {
+        console.warn('[events] live feed stopped —', error.message);
+        unsubscribeEvents = null;
+        eventsSubscriptionWired = false;
+        settle();
+      }
+    );
+  });
 }
 
 /**
@@ -68,6 +106,11 @@ export function useActivityFeedController() {
   useEffect(() => {
     wireEventsSubscriptionOnce(setEvents);
   }, [setEvents]);
+
+  const refreshWork = useCallback(async () => {
+    await Promise.all([refreshOwnProfile(), refreshEventsSubscription(setEvents)]);
+  }, [setEvents]);
+  const { refreshing, onRefresh } = usePullToRefresh(refreshWork);
 
   const sections = useMemo(() => {
     const visible = filterEvents(events, {
@@ -120,5 +163,7 @@ export function useActivityFeedController() {
     },
     /** Where tapping this event leads, or null when it is about no one. */
     targetOf: (event: AppEvent) => eventTarget(event),
+    refreshing,
+    refresh: onRefresh,
   };
 }

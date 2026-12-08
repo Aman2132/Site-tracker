@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { fetchPersonProfile, updateOwnProfile } from '@/api/peopleApi';
 import { HAS_FIREBASE_CONFIG, PROFILE } from '@/constants/config';
 import { performSignOut } from '@/controllers/useAuthController';
+import { usePullToRefresh } from '@/controllers/usePullToRefresh';
 import { useSettingsController } from '@/controllers/useSettingsController';
 import { currentUserEmail } from '@/services/authService';
 import { pickAvatarImage } from '@/services/avatarService';
@@ -20,15 +21,15 @@ export function useProfileController() {
   const setProfile = useAuthStore(state => state.setProfile);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   const settings = useSettingsController();
-
-  const refresh = useCallback(async () => {
-    if (!HAS_FIREBASE_CONFIG || refreshing || !profile) return;
-    setRefreshing(true);
+  const refreshWork = useCallback(async () => {
     setError(null);
     try {
-      const latest = await fetchPersonProfile(profile.id, 'server');
+      const [latest] = await Promise.all([
+        HAS_FIREBASE_CONFIG && profile ? fetchPersonProfile(profile.id, 'server') : Promise.resolve(null),
+        settings.refresh(),
+      ]);
+      if (!HAS_FIREBASE_CONFIG || !profile) return;
       // A sign-out or a local profile save may have happened during the read.
       if (useAuthStore.getState().profile !== profile) return;
       if (!latest || latest.active === false) {
@@ -39,10 +40,9 @@ export function useProfileController() {
     } catch (error) {
       console.warn('[profile] refresh failed', error);
       setError("Couldn't refresh your profile. Check your connection and try again.");
-    } finally {
-      setRefreshing(false);
     }
-  }, [profile, refreshing, setProfile]);
+  }, [profile, setProfile, settings.refresh]);
+  const { refreshing, onRefresh } = usePullToRefresh(refreshWork);
 
   const save = useCallback(
     async (changes: OwnProfileChanges) => {
@@ -96,7 +96,7 @@ export function useProfileController() {
     profile,
     email: currentUserEmail(),
     saving,
-    refresh,
+    refresh: onRefresh,
     refreshing,
     error,
     saveName,

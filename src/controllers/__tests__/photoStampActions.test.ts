@@ -1,12 +1,15 @@
 import { refreshPhotoStamp } from '@/controllers/photoStampActions';
 import { deleteLocalFiles } from '@/services/localMediaService';
-import { setLocalPhotoMedia } from '@/services/photoQueueStorage';
+import { addLocalPhoto, setLocalPhotoMedia } from '@/services/photoQueueStorage';
 import { renderPhotoStamp } from '@/services/photoStampService';
 import { usePhotoStore } from '@/store/usePhotoStore';
 import { Photo } from '@/types/domain';
 
 jest.mock('@/services/localMediaService', () => ({ deleteLocalFiles: jest.fn() }));
-jest.mock('@/services/photoQueueStorage', () => ({ setLocalPhotoMedia: jest.fn(async () => undefined) }));
+jest.mock('@/services/photoQueueStorage', () => ({
+  addLocalPhoto: jest.fn(async () => undefined),
+  setLocalPhotoMedia: jest.fn(async () => undefined),
+}));
 jest.mock('@/services/photoStampService', () => ({ renderPhotoStamp: jest.fn() }));
 
 const original: Photo = {
@@ -92,4 +95,19 @@ it('serializes simultaneous requests for the same photo', async () => {
   await Promise.all([refreshPhotoStamp(original), refreshPhotoStamp(original)]);
   expect(renderPhotoStamp).toHaveBeenCalledTimes(1);
   expect(setLocalPhotoMedia).toHaveBeenCalledTimes(1);
+});
+
+it('restores missing capture metadata before rendering and replacing media', async () => {
+  await refreshPhotoStamp(original);
+  expect(addLocalPhoto).toHaveBeenCalledWith(original);
+  expect(jest.mocked(addLocalPhoto).mock.invocationCallOrder[0]).toBeLessThan(
+    jest.mocked(renderPhotoStamp).mock.invocationCallOrder[0]
+  );
+});
+
+it('retains all files and skips rendering when the capture cannot be persisted', async () => {
+  jest.mocked(addLocalPhoto).mockRejectedValueOnce(new Error('disk full'));
+  await expect(refreshPhotoStamp(original)).rejects.toThrow('disk full');
+  expect(renderPhotoStamp).not.toHaveBeenCalled();
+  expect(deleteLocalFiles).not.toHaveBeenCalled();
 });

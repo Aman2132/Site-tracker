@@ -37,12 +37,15 @@ export function countBySite(photos: Photo[]): Map<string | undefined, number> {
 }
 
 /**
- * What background sync should upload now: this person's unsynced captures,
+ * What background sync should retry now: this person's approved, unsynced captures,
  * minus the one whose note is being typed (its record can't be edited once uploaded).
  */
 export function autoSyncable(photos: Photo[], personId: string, heldIds: string[]): Photo[] {
   const held = new Set(heldIds);
-  return photos.filter(photo => !photo.synced && photo.personId === personId && !held.has(photo.id));
+  return photos.filter(
+    photo =>
+      photo.uploadRequested === true && !photo.synced && photo.personId === personId && !held.has(photo.id)
+  );
 }
 
 const LOCAL_ID = /^local-(\d+)-([a-z0-9]+)$/;

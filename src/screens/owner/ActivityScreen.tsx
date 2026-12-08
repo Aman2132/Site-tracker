@@ -1,7 +1,7 @@
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
 import React from 'react';
-import { SectionList, StyleSheet, Text } from 'react-native';
+import { RefreshControl, SectionList, StyleSheet, Text } from 'react-native';
 
 import EmptyState from '@/components/common/EmptyState';
 import FilterSheet from '@/components/common/FilterSheet';
@@ -54,7 +54,15 @@ export default function ActivityScreen() {
       <SectionList
         sections={feed.sections}
         keyExtractor={entry => entry.event.id}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, feed.sections.length === 0 && styles.emptyList]}
+        refreshControl={
+          <RefreshControl
+            refreshing={feed.refreshing}
+            onRefresh={feed.refresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
         stickySectionHeadersEnabled={false}
         renderSectionHeader={({ section }) => <Text style={styles.dayHeader}>{section.title}</Text>}
         renderItem={({ item, index, section }) => {
@@ -88,6 +96,7 @@ export default function ActivityScreen() {
 
 const styles = StyleSheet.create({
   list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
+  emptyList: { flexGrow: 1 },
   dayHeader: {
     fontFamily: fontFamily.bold,
     fontSize: 13,

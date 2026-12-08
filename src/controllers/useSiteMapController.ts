@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 
+import { refreshOwnProfile } from './refreshOwnProfile';
 import { useDirectionsController } from './useDirectionsController';
+import { usePullToRefresh } from './usePullToRefresh';
 import { useSiteCrewController } from './useSiteCrewController';
 
 import { HAS_GOOGLE_MAPS_KEY } from '@/constants/config';
@@ -11,6 +13,11 @@ import { SiteCrewMember } from '@/utils/siteCrew';
 export function useSiteMapController() {
   const active = useShiftStore(state => state.active);
   const siteCrew = useSiteCrewController(active?.siteId);
+  const refreshWork = useCallback(async () => {
+    await Promise.all([refreshOwnProfile(), siteCrew.refresh()]);
+  }, [siteCrew.refresh]);
+  const { refreshing, onRefresh } = usePullToRefresh(refreshWork);
+
   const directions = useDirectionsController();
   const [selection, setSelection] = useState<{ siteId: string; id: string } | null>(null);
   const selectedMember = selection?.siteId === active?.siteId
@@ -22,6 +29,8 @@ export function useSiteMapController() {
     checkedIn: !!active,
     paused: !!active?.paused,
     hasMap: HAS_GOOGLE_MAPS_KEY,
+    refreshing,
+    refresh: onRefresh,
     selectedMember,
     selectMember: (member: SiteCrewMember) => {
       if (active) setSelection({ siteId: active.siteId, id: member.id });

@@ -5,6 +5,7 @@ import {
   deleteLocalPhotos,
   loadLocalPhotos,
   markLocalPhotosSynced,
+  requestLocalPhotoUpload,
   setLocalPhotoInventory,
   setLocalPhotoNote,
   setLocalPhotoThumb,
@@ -60,6 +61,25 @@ describe('photoQueueStorage', () => {
     expect(await loadLocalPhotos('worker-1')).toEqual([]);
   });
 
+  it('persists upload approval only for the selected person and capture', async () => {
+    await addLocalPhoto(photo({ id: 'a', note: 'Finished work' }));
+    await addLocalPhoto(photo({ id: 'b' }));
+    await addLocalPhoto(photo({ id: 'a', personId: 'worker-2' }));
+    await requestLocalPhotoUpload('worker-1', 'a');
+    const mine = await loadLocalPhotos('worker-1');
+    expect(mine.find(p => p.id === 'a')).toMatchObject({
+      uploadRequested: true,
+      note: 'Finished work',
+      synced: false,
+    });
+    expect(mine.find(p => p.id === 'b')?.uploadRequested).toBeUndefined();
+    expect((await loadLocalPhotos('worker-2'))[0].uploadRequested).toBeUndefined();
+  });
+
+  it('rejects upload approval for a missing capture', async () => {
+    await expect(requestLocalPhotoUpload('worker-1', 'missing')).rejects.toThrow('could not be found');
+  });
+
   it('persists stamped media without overwriting a note saved since rendering began', async () => {
     const original = photo({});
     await addLocalPhoto(original);
@@ -83,6 +103,10 @@ describe('photoQueueStorage', () => {
 
   it('rejects missing captures when replacing media, allowing the caller to retain the original', async () => {
     await expect(setLocalPhotoMedia('worker-1', 'missing', photo({}))).rejects.toThrow('could not be found');
+  });
+
+  it('rejects missing note records instead of pretending the note was saved', async () => {
+    await expect(setLocalPhotoNote('worker-1', 'missing', 'Keep this')).rejects.toThrow('could not be found');
   });
 
   it('skips a row whose stored JSON is damaged rather than failing the list', async () => {
@@ -182,8 +206,8 @@ describe('photoQueueStorage', () => {
     });
   });
 
-  it('ignores a change to a capture that is not there', async () => {
-    await setLocalPhotoNote('worker-1', 'missing', 'x');
+  it('ignores a missing thumbnail update', async () => {
+    await setLocalPhotoThumb('worker-1', 'missing', 'file:///thumb.jpg');
 
     expect(await loadLocalPhotos('worker-1')).toEqual([]);
   });
@@ -199,20 +223,19 @@ describe('photoQueueStorage', () => {
     expect(ids(await loadLocalPhotos('worker-2'))).toEqual(['a']);
   });
 
-  it('never throws when the database cannot be opened, reading as nothing stored', async () => {
-    await jest.isolateModulesAsync(async () => {
-      jest.doMock('expo-sqlite', () => ({
-        openDatabaseAsync: jest.fn(async () => {
-          throw new Error('disk full');
-        }),
-      }));
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const storage =
-        require('@/services/photoQueueStorage') as typeof import('@/services/photoQueueStorage');
-
-      expect(await storage.loadLocalPhotos('worker-1')).toEqual([]);
-      await expect(storage.addLocalPhoto(photo({}))).resolves.toBeUndefined();
-    });
+  it('rejects a failed capture save while reads remain tolerant', async () => {
+    const write = jest.spyOn(mockDatabase, 'runAsync').mockRejectedValueOnce(new Error('disk full'));
+    const read = jest.spyOn(mockDatabase, 'getAllAsync').mockRejectedValueOnce(new Error('disk full'));
+    try {
+      expect(await loadLocalPhotos('worker-1')).toEqual([]);
+      await expect(addLocalPhoto(photo({}))).rejects.toThrow('disk full');
+      // A failed operation must not poison subsequent saves.
+      await addLocalPhoto(photo({}));
+      expect(await loadLocalPhotos('worker-1')).toHaveLength(1);
+    } finally {
+      write.mockRestore();
+      read.mockRestore();
+    }
   });
 });
 

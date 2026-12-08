@@ -17,21 +17,28 @@ export default function InventoryRow({
   entry,
   siteName,
   canLogUsage,
+  canEdit = false,
   onRepeat,
   onLogUsage,
+  onEdit,
 }: {
   entry: InventoryEntry;
   siteName?: string;
   canLogUsage: boolean;
-  onRepeat: () => void;
+  canEdit?: boolean;
+  onRepeat?: () => void;
   onLogUsage: () => void;
+  onEdit?: () => void;
 }) {
   const used = entry.usedQuantity ?? 0;
   const usedUp = isUsedUp(entry);
   const pack = formatPack(entry);
   const usable = canLogUsage && !usedUp && !entry.pending;
+  const supervisorHighlighted =
+    entry.supervisorUpdatedAt != null &&
+    (entry.supervisorReviewedAt == null || entry.supervisorUpdatedAt > entry.supervisorReviewedAt);
   return (
-    <View style={[styles.card, usedUp && styles.cardDone]}>
+    <View style={[styles.card, usedUp && styles.cardDone, supervisorHighlighted && styles.cardHighlighted]}>
       <View style={styles.main}>
         <Text style={[styles.quantity, usedUp && styles.done]}>
           {pack ?? formatQuantity(entry.quantity)}{' '}
@@ -85,6 +92,11 @@ export default function InventoryRow({
             <Ionicons name="cloud-upload-outline" size={12} color={colors.warningText} />
             <Text style={[styles.badgeText, styles.badgeTextWaiting]}>Waiting to sync</Text>
           </View>
+        ) : supervisorHighlighted ? (
+          <View style={[styles.badge, styles.badgeWaiting]}>
+            <Ionicons name="sparkles-outline" size={12} color={colors.warningText} />
+            <Text style={[styles.badgeText, styles.badgeTextWaiting]}>Updated · awaiting admin review</Text>
+          </View>
         ) : entry.editedAt ? (
           <View style={[styles.badge, styles.badgeEdited]}>
             <Ionicons name="create-outline" size={12} color={colors.primary} />
@@ -103,7 +115,7 @@ export default function InventoryRow({
               ? `Log usage for ${entry.name}`
               : usedUp
                 ? 'Everything has been used'
-                : `Only ${entry.personName || 'who logged it'} can log usage`
+                : 'Only supervisors can log usage'
           }
           accessibilityState={{ disabled: !usable }}
         >
@@ -116,15 +128,28 @@ export default function InventoryRow({
             {usedUp ? 'Done' : 'Used'}
           </Text>
         </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.action}
-          onPress={onRepeat}
-          activeOpacity={0.8}
-          accessibilityLabel={`Log more ${entry.name}`}
-        >
-          <Ionicons name="add" size={16} color={colors.workerDeep} />
-          <Text style={styles.actionText}>again</Text>
-        </TouchableOpacity>
+        {canEdit && onEdit && (
+          <TouchableOpacity
+            style={styles.action}
+            onPress={onEdit}
+            activeOpacity={0.8}
+            accessibilityLabel={`Edit ${entry.name}`}
+          >
+            <Ionicons name="create-outline" size={15} color={colors.workerDeep} />
+            <Text style={styles.actionText}>Edit</Text>
+          </TouchableOpacity>
+        )}
+        {onRepeat && (
+          <TouchableOpacity
+            style={styles.action}
+            onPress={onRepeat}
+            activeOpacity={0.8}
+            accessibilityLabel={`Log more ${entry.name}`}
+          >
+            <Ionicons name="add" size={16} color={colors.workerDeep} />
+            <Text style={styles.actionText}>again</Text>
+          </TouchableOpacity>
+        )}
       </View>
     </View>
   );
@@ -183,6 +208,7 @@ const styles = StyleSheet.create({
   actionLocked: { backgroundColor: colors.background },
   actionTextLocked: { fontFamily: fontFamily.bold, fontSize: 13, color: colors.textFaint },
   cardDone: { backgroundColor: colors.background },
+  cardHighlighted: { borderColor: colors.warningBorder, borderLeftWidth: 4 },
   done: { color: colors.textMuted },
   bar: {
     height: 6,

@@ -129,6 +129,16 @@ describe('usePhotoCaptureController preview', () => {
     primeFix({ lat: 27.7, lng: 85.3, accuracy: 8 });
   });
 
+  it('does not publish a saved preview or stamp files when the database save fails', async () => {
+    jest.mocked(addLocalPhoto).mockRejectedValueOnce(new Error('disk full'));
+    const { result } = renderHook(() => usePhotoCaptureController());
+    await act(() => result.current.capturePhoto(camera, 'Task'));
+    expect(result.current.lastCaptureId).toBeNull();
+    expect(usePhotoStore.getState().photos).toEqual([]);
+    expect(refreshPhotoStamp).not.toHaveBeenCalled();
+    expect(result.current.isSaving).toBe(false);
+  });
+
   it('opts new captures into stamping only after the original is safely saved', async () => {
     const { result } = renderHook(() => usePhotoCaptureController());
 
@@ -178,7 +188,12 @@ describe('usePhotoCaptureController local save', () => {
 
     expect(addLocalPhoto).toHaveBeenCalledTimes(1);
     expect(addLocalPhoto).toHaveBeenCalledWith(
-      expect.objectContaining({ personId: 'worker-1', task: 'Column grid L4', synced: false })
+      expect.objectContaining({
+        personId: 'worker-1',
+        task: 'Column grid L4',
+        synced: false,
+        uploadRequested: false,
+      })
     );
   });
 

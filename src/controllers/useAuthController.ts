@@ -223,12 +223,19 @@ export async function performSignOut(setProfile: (profile: PersonProfile | null)
 function devProfileFor(email: string): PersonProfile {
   const localPart = email.trim().split('@')[0] || 'Dev User';
   const name = localPart.charAt(0).toUpperCase() + localPart.slice(1);
-  const appRole: Role = localPart.toLowerCase().includes('worker') ? 'worker' : 'owner';
+  const lower = localPart.toLowerCase();
+  const appRole: Role = lower.includes('worker')
+    ? 'worker'
+    : lower.includes('supervisor')
+      ? 'supervisor'
+      : 'owner';
+  const role =
+    appRole === 'owner' ? 'Site owner' : appRole === 'supervisor' ? 'Supervisor' : 'Field worker';
   return {
-    id: `dev-${localPart.toLowerCase()}`,
+    id: `dev-${lower}`,
     name,
-    role: appRole === 'owner' ? 'Site owner' : 'Field worker',
-    color: colors.primary,
+    role,
+    color: appRole === 'owner' ? colors.primary : colors.worker,
     appRole,
   };
 }

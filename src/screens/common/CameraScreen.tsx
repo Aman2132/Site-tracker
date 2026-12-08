@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Camera } from 'react-native-vision-camera';
@@ -10,18 +10,16 @@ import CameraProblemOverlay from '@/components/worker/CameraProblemOverlay';
 import CameraRoundButton from '@/components/worker/CameraRoundButton';
 import CameraShutterButton from '@/components/worker/CameraShutterButton';
 import CameraZoomControl from '@/components/worker/CameraZoomControl';
-import CaptureToast from '@/components/worker/CaptureToast';
-import CaptureTray from '@/components/worker/CaptureTray';
+import CapturePreview from '@/components/worker/CapturePreview';
 import FocusIndicator from '@/components/worker/FocusIndicator';
 import GpsAccuracyBadge from '@/components/worker/GpsAccuracyBadge';
 import LastCaptureThumb from '@/components/worker/LastCaptureThumb';
 import PhotoNoteSheet from '@/components/worker/PhotoNoteSheet';
 import TaskEditorSheet from '@/components/worker/TaskEditorSheet';
-import { CAMERA } from '@/constants/config';
 import { colors, fontFamily, radius, spacing } from '@/constants/theme';
 import { useCameraController } from '@/controllers/useCameraController';
+import { useCapturePreviewController } from '@/controllers/useCapturePreviewController';
 import { useCaptureTaskController } from '@/controllers/useCaptureTaskController';
-import { useCaptureTrayController } from '@/controllers/useCaptureTrayController';
 import { usePhotoNoteController } from '@/controllers/usePhotoNoteController';
 
 /**
@@ -64,22 +62,18 @@ function CameraView() {
     onShutter,
     pinchHandlers,
     isSaving,
-    lastSavedLabel,
-    lastSavedIsPrecise,
     lastCaptureId,
-    clearLastSavedLabel,
     liveAccuracy,
     hasFix,
   } = useCameraController(task);
-  const { tray, lastPhoto, photosTab } = useCaptureTrayController(lastCaptureId);
+  const { preview, lastPhoto, photosTab, openPreview, closePreview, upload, uploading, error } =
+    useCapturePreviewController(lastCaptureId);
   const {
-    editing,
     sharedNote,
     sharedInventoryId,
     visible: noteVisible,
     openNote,
     closeNote,
-    toggle,
     saveNote,
     linkable,
   } = usePhotoNoteController();
@@ -88,12 +82,6 @@ function CameraView() {
   const insets = useSafeAreaInsets();
   const [editingTask, setEditingTask] = useState(false);
   const navigation = useNavigation();
-
-  useEffect(() => {
-    if (!lastSavedLabel) return;
-    const timer = setTimeout(clearLastSavedLabel, 2000);
-    return () => clearTimeout(timer);
-  }, [lastSavedLabel, clearLastSavedLabel]);
 
   return (
     <View style={styles.flex}>
@@ -106,7 +94,7 @@ function CameraView() {
             device={device}
             format={format}
             zoom={zoom}
-            isActive={isActive}
+            isActive={isActive && !preview}
             photo
             photoHdr={photoHdr}
             lowLightBoost={lowLightBoost}
@@ -174,7 +162,15 @@ function CameraView() {
           onSelect={setZoom}
         />
         <View style={styles.shutterRow}>
-          <LastCaptureThumb photo={lastPhoto} onPress={() => navigation.navigate(photosTab as never)} />
+          <LastCaptureThumb
+            photo={lastPhoto}
+            disabled={isSaving}
+            onPress={() =>
+              lastPhoto && !lastPhoto.synced
+                ? openPreview(lastPhoto.id)
+                : navigation.navigate(photosTab as never)
+            }
+          />
           <CameraShutterButton onPress={onShutter} disabled={!device || !isActive || !hasFix || isSaving} />
           {canFlip ? (
             <CameraRoundButton
@@ -188,20 +184,19 @@ function CameraView() {
         </View>
       </View>
 
-      <CaptureToast
-        message={
-          lastSavedLabel ? `Saved · ${lastSavedLabel}${lastSavedIsPrecise ? '' : ' · low accuracy'}` : null
-        }
-        warn={!lastSavedIsPrecise}
-      />
-
-      <CaptureTray
-        photos={tray}
-        onOpenOne={id => openNote(id)}
-        onOpenAll={() => openNote(tray.map(photo => photo.id))}
-      />
-
       {problem && <CameraProblemOverlay message={problem.message} onRetry={retry} />}
+
+      {preview && isFocused && (
+        <CapturePreview
+          photo={preview}
+          uploading={uploading}
+          error={error}
+          editingNote={noteVisible}
+          onClose={closePreview}
+          onAddNote={() => openNote(preview.id)}
+          onUpload={upload}
+        />
+      )}
 
       <PhotoNoteSheet
         visible={isFocused && noteVisible}
@@ -210,9 +205,6 @@ function CameraView() {
         items={linkable}
         onSave={saveNote}
         onClose={closeNote}
-        choices={tray}
-        selectedIds={editing.map(photo => photo.id)}
-        onToggle={toggle}
       />
 
       <TaskEditorSheet

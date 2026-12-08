@@ -47,7 +47,10 @@ describe('remotePhotoCache', () => {
   });
 
   it('stores a fetch and lists it newest first', async () => {
-    await replaceCachedRemotePhotos('owner-1', [remote({ id: 'old', takenAt: 1 }), remote({ id: 'new', takenAt: 9 })]);
+    await replaceCachedRemotePhotos('owner-1', [
+      remote({ id: 'old', takenAt: 1 }),
+      remote({ id: 'new', takenAt: 9 }),
+    ]);
 
     expect(ids(await loadCachedRemotePhotos('owner-1'))).toEqual(['new', 'old']);
   });
@@ -69,7 +72,7 @@ describe('remotePhotoCache', () => {
     expect(unneeded).toEqual(['file:///c/a.jpg']);
   });
 
-  it('keeps a photo\'s saved preview across fetches while its backend preview is unchanged', async () => {
+  it("keeps a photo's saved preview across fetches while its backend preview is unchanged", async () => {
     await replaceCachedRemotePhotos('owner-1', [remote({ id: 'a' })]);
     await setCachedRemoteThumbs('owner-1', { a: 'file:///c/a.jpg' });
 
@@ -96,11 +99,28 @@ describe('remotePhotoCache', () => {
   });
 
   it('drops only the named photos', async () => {
-    await replaceCachedRemotePhotos('owner-1', [remote({ id: 'a', takenAt: 2 }), remote({ id: 'b', takenAt: 1 })]);
+    await replaceCachedRemotePhotos('owner-1', [
+      remote({ id: 'a', takenAt: 2 }),
+      remote({ id: 'b', takenAt: 1 }),
+    ]);
 
     await deleteCachedRemotePhotos('owner-1', ['a']);
 
     expect(ids(await loadCachedRemotePhotos('owner-1'))).toEqual(['b']);
+  });
+
+  it('preserves a local capture when a backend photo has the same id', async () => {
+    const capture = remote({
+      id: 'same-id',
+      personId: 'owner-1',
+      synced: false,
+      uri: 'file:///original.jpg',
+    });
+    await addLocalPhoto(capture);
+    await replaceCachedRemotePhotos('owner-1', [remote({ id: capture.id })]);
+    expect(await loadLocalPhotos('owner-1')).toEqual([capture]);
+    await replaceCachedRemotePhotos('owner-1', []);
+    expect(await loadLocalPhotos('owner-1')).toEqual([capture]);
   });
 
   it("never touches this phone's own captures", async () => {

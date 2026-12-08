@@ -43,7 +43,14 @@ export default function ProfileScreen() {
       ]}
       bottomOffset={KEYBOARD.formBottomOffset}
       keyboardShouldPersistTaps="handled"
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} colors={[accent]} />}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={refresh}
+          colors={[accent]}
+          tintColor={accent}
+        />
+      }
     >
       <Text style={styles.title}>Profile</Text>
 

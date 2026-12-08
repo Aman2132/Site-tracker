@@ -182,9 +182,9 @@ export const PHOTO_STAMP = {
   jpegQuality: 92,
 };
 
-/** Background upload of new captures. */
+/** Automatic retry after the user taps Upload. Drafts never upload automatically. */
 export const AUTO_SYNC = {
-  /** Wait after a capture before uploading, so a note can be added first (a synced photo's record is never edited). */
+  /** Delay before retrying saved uploads restored on app launch. */
   graceMs: 20000,
   /** While anything is unsynced, try again this often (covers connectivity coming back). */
   retryMs: 30000,
@@ -256,8 +256,8 @@ export const HAS_FIREBASE_CONFIG = FIREBASE_CONFIG.projectId.length > 0;
 
 /** Public origin of the dashboard API that signs and completes R2 uploads. */
 export const PHOTO_UPLOAD = {
-  apiOrigin: process.env.EXPO_PUBLIC_PHOTO_UPLOAD_API_URL?.trim() ||
-    'https://site-tracker-admin-web.vercel.app',
+  apiOrigin:
+    process.env.EXPO_PUBLIC_PHOTO_UPLOAD_API_URL?.trim() || 'https://site-tracker-admin-web.vercel.app',
   endpoint: '/api/photos/upload',
 } as const;
 

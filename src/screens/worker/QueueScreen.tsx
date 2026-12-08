@@ -2,7 +2,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  FlatList,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import EmptyState from '@/components/common/EmptyState';
@@ -21,10 +29,10 @@ import { usePhotoStore } from '@/store/usePhotoStore';
 
 /** Worker "My photos" tab: their own captures, filterable by site and date, with sync. */
 export default function QueueScreen() {
-  const { photos, pendingCount, syncNow, syncOne, syncing, syncError, syncStatus } =
+  const { photos, pendingCount, syncNow, syncOne, syncing, syncError, syncStatus, refreshing, refresh } =
     usePhotoQueueController();
-  const { sharedInventoryId, visible, linkable, openNote, closeNote, saveNote } =
-    usePhotoNoteController({ inventoryOnly: true });
+  const { sharedNote, sharedInventoryId, visible, linkable, openNote, closeNote, saveNote } =
+    usePhotoNoteController();
   const isFocused = useIsFocused();
   useFocusEffect(useCallback(() => closeNote, [closeNote]));
   const loaded = usePhotoStore(state => state.loaded);
@@ -52,13 +60,13 @@ export default function QueueScreen() {
               ) : (
                 <Ionicons name="sync" size={13} color={colors.white} />
               )}
-              <Text style={styles.syncText}>{syncing ? 'Syncing…' : 'Sync now'}</Text>
+              <Text style={styles.syncText}>{syncing ? 'Uploading…' : 'Upload all'}</Text>
             </LinearGradient>
           </TouchableOpacity>
         ) : (
           <View style={[styles.syncButton, styles.syncButtonDisabled]}>
             <Ionicons name="checkmark-done" size={13} color={colors.textMuted} />
-            <Text style={styles.syncTextDisabled}>All synced</Text>
+            <Text style={styles.syncTextDisabled}>All uploaded</Text>
           </View>
         )}
       </View>
@@ -87,7 +95,15 @@ export default function QueueScreen() {
       <FlatList
         data={filters.visiblePhotos}
         keyExtractor={photo => photo.id}
-        contentContainerStyle={{ padding: spacing.lg }}
+        contentContainerStyle={[styles.list, filters.visiblePhotos.length === 0 && styles.emptyList]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={refresh}
+            colors={[colors.worker]}
+            tintColor={colors.worker}
+          />
+        }
         renderItem={({ item }) => (
           <PhotoQueueRow
             photo={item}
@@ -111,8 +127,7 @@ export default function QueueScreen() {
       />
       <PhotoNoteSheet
         visible={isFocused && visible}
-        note=""
-        inventoryOnly
+        note={sharedNote}
         inventoryId={sharedInventoryId}
         items={linkable}
         onSave={saveNote}
@@ -160,4 +175,6 @@ const styles = StyleSheet.create({
   syncButtonDisabled: { backgroundColor: colors.background },
   syncText: { fontFamily: fontFamily.bold, color: colors.white, fontSize: 12.5 },
   syncTextDisabled: { fontFamily: fontFamily.bold, color: colors.textMuted, fontSize: 12.5 },
+  list: { padding: spacing.lg },
+  emptyList: { flexGrow: 1 },
 });

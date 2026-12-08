@@ -236,12 +236,19 @@ sequenceDiagram
   New local rows carry `localStamp` (original URI, time label, last rendered note); older photos and queued captures without it are never stamped.
   Notes regenerate the JPEG and thumbnail from the retained original, avoiding repeated text and JPEG recompression.
   File references are committed to SQLite before old derivatives are deleted; the original remains for recovery.
+  Capture inserts and note/link saves reject failed database writes. Before editing, stamping, or approving an upload,
+  a capture still held in memory restores any missing local row without overwriting existing metadata.
+  A failed save keeps existing files and reports the error; remote-cache refreshes cannot overwrite a local capture with the same ID.
   Upload retries an unfinished stamp and fails safely rather than sending a new photo without its stamp. Manual sync also waits for an open note editor.
   Only the stamped JPEG and thumbnail are uploaded. The client sends the rendered note as the upload revision, so retrying after a change can use fresh object keys. The local stamp source URI and time label stay on the phone.
 - Each capture is stamped with `siteId` (current shift), `personName`, `task` label (default "General", recent labels as chips), optional **note** (≤500 chars) and optional
   link to one of the person's inventory entries (`inventoryId`).
-- **Auto-upload** (`AUTO_SYNC`: 20 s grace, 30 s retry, on foreground). Held back while that photo's note sheet is open or while it is in the camera **tray**
-  (this camera visit's captures) — because **a synced photo's Firestore record is never edited**, notes must go up with it. Upload one at a time; each is marked synced as soon as it lands;
+- **Capture review:** taking a photo immediately opens a full-screen preview, with **Add a note (optional)**, **Upload**, and **Upload later**. There is no camera tray or batch-save step.
+  Saving a note returns to the preview without uploading. Upload later/back keeps the draft on the phone; it can be edited and uploaded from Photos.
+  Upload sends only the previewed photo and shows progress, success, or a retry action. The live camera pauses behind the preview. The camera's GPS badge remains visible after a fix, showing live accuracy while shooting.
+- **Upload approval and retry** (`AUTO_SYNC`: 20 s grace, 30 s retry, on foreground). Drafts never upload until the user taps **Upload** (or **Upload all** in Photos).
+  Approval persists across restarts, so approved uploads retry automatically. An open note editor holds its photo back because **a synced photo's Firestore record is never edited**.
+  Upload one at a time; each is marked synced as soon as it lands;
   the first failure is flagged `failed`, others return to queued; a module-level `inFlight` set prevents double sends. Expo's native upload task streams files from disk. The API checks for prior completion and uses a stable Firestore record ID for each capture.
 - **Offline lists:** the screen shows SQLite immediately (own captures + the last backend list, `origin` = `local`/`remote`), then refreshes from the network. Other people's thumbnails are cached (max 120).
 - **Admin deletion:** the dashboard writes `deletedPhotos/{id}` tombstones; the phone reads its own on load and on returning to foreground and removes the row, file and preview (only for already-synced photos).

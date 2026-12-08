@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import EmptyState from '@/components/common/EmptyState';
@@ -16,12 +16,22 @@ import { useSiteMapController } from '@/controllers/useSiteMapController';
 export default function SiteMapScreen() {
   const map = useSiteMapController();
   const insets = useSafeAreaInsets();
+  const refreshControl = (
+    <RefreshControl
+      refreshing={map.refreshing}
+      onRefresh={map.refresh}
+      colors={[colors.worker]}
+      tintColor={colors.worker}
+    />
+  );
 
   if (!map.checkedIn) {
     return (
       <ScreenContainer>
         <Text style={styles.title}>Site map</Text>
-        <EmptyState icon="map-outline" message="Check in at a site on Home to see your crew here." />
+        <ScrollView contentContainerStyle={styles.emptyScroll} refreshControl={refreshControl}>
+          <EmptyState icon="map-outline" message="Check in at a site on Home to see your crew here." />
+        </ScrollView>
       </ScreenContainer>
     );
   }
@@ -51,7 +61,11 @@ export default function SiteMapScreen() {
           }
         />
       )}
-      <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
+      <ScrollView
+        style={styles.list}
+        contentContainerStyle={styles.listContent}
+        refreshControl={refreshControl}
+      >
         <SiteCrewCard
           siteName={map.siteName ?? ''}
           crew={map.crew}
@@ -69,5 +83,6 @@ const styles = StyleSheet.create({
   paused: { ...typography.bodySmall, color: colors.warningText, marginTop: spacing.xs },
   mapArea: { flex: 3 },
   list: { flex: 2 },
-  listContent: { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
+  listContent: { flexGrow: 1, paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
+  emptyScroll: { flexGrow: 1 },
 });

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import InitialsAvatar from '@/components/common/InitialsAvatar';
@@ -13,8 +13,10 @@ import ShareStatusCard from '@/components/worker/ShareStatusCard';
 import ShiftCard from '@/components/worker/ShiftCard';
 import SiteCrewCard from '@/components/worker/SiteCrewCard';
 import { colors, fontFamily, glow, gradients, radius, spacing, typography } from '@/constants/theme';
+import { refreshOwnProfile } from '@/controllers/refreshOwnProfile';
 import { useLocationSharingController } from '@/controllers/useLocationSharingController';
 import { usePhotoQueueController } from '@/controllers/usePhotoQueueController';
+import { usePullToRefresh } from '@/controllers/usePullToRefresh';
 import { useShiftController } from '@/controllers/useShiftController';
 import { useSiteCrewController } from '@/controllers/useSiteCrewController';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -34,6 +36,15 @@ export default function HomeScreen() {
   const profile = useAuthStore(state => state.profile);
   const name = profile?.name ?? '';
   const insets = useSafeAreaInsets();
+  const refreshWork = useCallback(async () => {
+    const fresh = await refreshOwnProfile();
+    if (!fresh) return;
+    await Promise.all([
+      shift.refreshSitesWithProfile(fresh),
+      ...(shift.active ? [siteCrew.refresh()] : []),
+    ]);
+  }, [shift.active, shift.refreshSitesWithProfile, siteCrew.refresh]);
+  const { refreshing, onRefresh } = usePullToRefresh(refreshWork);
 
   return (
     <ScreenContainer padded={false} style={styles.screen}>
@@ -66,6 +77,15 @@ export default function HomeScreen() {
         style={styles.body}
         contentContainerStyle={styles.bodyContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={[colors.worker]}
+            tintColor={colors.worker}
+            progressViewOffset={spacing.lg}
+          />
+        }
       >
         {shift.active ? (
           <>
@@ -138,5 +158,5 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.3)',
   },
   body: { flex: 1, marginTop: -spacing.lg },
-  bodyContent: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xxl },
+  bodyContent: { flexGrow: 1, paddingHorizontal: spacing.lg, paddingBottom: spacing.xxl },
 });

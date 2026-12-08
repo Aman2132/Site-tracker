@@ -11,9 +11,8 @@ import { Photo } from '@/types/domain';
  * phone. Rows are filed under the person, so on a shared handset one sign-in
  * can never see or overwrite another person's list.
  *
- * Nothing here rejects: a storage failure reads as "nothing stored" and a
- * failed write is logged, because losing the screen to a storage error is worse
- * than losing one update.
+ * Reads tolerate storage failures. Media replacement and upload approval reject
+ * failed writes so callers cannot upload or discard files before saving safely.
  */
 
 /** Before SQLite, each person's list was one AsyncStorage key. Read once per person, then removed. */
@@ -118,19 +117,28 @@ export function loadLocalPhotos(personId: string): Promise<Photo[]> {
   });
 }
 
-/** Adds one capture to its owner's list. Never rejects. */
+/** Adds one capture to its owner's list. Rejects unless its local record is saved. */
 export function addLocalPhoto(photo: Photo): Promise<void> {
   return serialized(async () => {
-    try {
-      await insertLocal(await getPhotoDatabase(), [photo]);
-    } catch (error) {
-      console.warn('[storage] write failed —', error);
-    }
+    const db = await getPhotoDatabase();
+    await insertLocal(db, [photo]);
+    const row = await db.getFirstAsync<PhotoRow>(
+      `SELECT data FROM photos WHERE viewer_id = ? AND id = ? AND ${KEEP_ROWS}`,
+      photo.personId,
+      photo.id
+    );
+    if (!row || photosFromRows([row]).length !== 1)
+      throw new Error('Could not save the capture on this phone.');
   });
 }
 
 /** Reads one capture, applies `change`, and writes it back. A missing capture is left alone. */
-function updateLocalPhoto(personId: string, id: string, change: (photo: Photo) => Photo): Promise<void> {
+function updateLocalPhoto(
+  personId: string,
+  id: string,
+  change: (photo: Photo) => Photo,
+  required = false
+): Promise<void> {
   return serialized(async () => {
     try {
       const db = await getPhotoDatabase();
@@ -140,38 +148,53 @@ function updateLocalPhoto(personId: string, id: string, change: (photo: Photo) =
         id
       );
       const [photo] = row ? photosFromRows([row]) : [];
-      if (!photo) return;
+      if (!photo) {
+        if (required) throw new Error('The saved capture could not be found.');
+        return;
+      }
       const next = change(photo);
-      await db.runAsync(
+      const result = await db.runAsync(
         `UPDATE photos SET data = ? WHERE viewer_id = ? AND id = ? AND ${KEEP_ROWS}`,
         JSON.stringify(next),
         personId,
         id
       );
+      if (required && result.changes !== 1) throw new Error('Could not save the photo details.');
     } catch (error) {
+      if (required) throw error;
       console.warn('[storage] write failed —', error);
     }
   });
 }
 
-/** Sets (or, when empty, removes) one capture's note in its owner's list. Never rejects. */
+/** Sets (or, when empty, removes) a capture's note. Rejects if it cannot be saved. */
 export function setLocalPhotoNote(personId: string, id: string, note: string): Promise<void> {
-  return updateLocalPhoto(personId, id, photo => {
-    const { note: _old, ...rest } = photo;
-    return note ? { ...rest, note } : rest;
-  });
+  return updateLocalPhoto(
+    personId,
+    id,
+    photo => {
+      const { note: _old, ...rest } = photo;
+      return note ? { ...rest, note } : rest;
+    },
+    true
+  );
 }
 
-/** Links (or with null, unlinks) a saved capture to an inventory entry. Never rejects. */
+/** Links (or with null, unlinks) a capture to an inventory entry. Rejects if it cannot be saved. */
 export function setLocalPhotoInventory(
   personId: string,
   id: string,
   inventoryId: string | null
 ): Promise<void> {
-  return updateLocalPhoto(personId, id, photo => {
-    const { inventoryId: _old, ...rest } = photo;
-    return inventoryId ? { ...rest, inventoryId } : rest;
-  });
+  return updateLocalPhoto(
+    personId,
+    id,
+    photo => {
+      const { inventoryId: _old, ...rest } = photo;
+      return inventoryId ? { ...rest, inventoryId } : rest;
+    },
+    true
+  );
 }
 
 /** Saves where a capture's small preview lives on the phone. Never rejects. */
@@ -205,6 +228,27 @@ export function setLocalPhotoMedia(personId: string, id: string, media: Photo): 
       id
     );
     if (result.changes !== 1) throw new Error('Could not save the stamped capture.');
+  });
+}
+
+/** Persist approval before uploading. A failed write must leave the capture as a draft. */
+export function requestLocalPhotoUpload(personId: string, id: string): Promise<void> {
+  return serialized(async () => {
+    const db = await getPhotoDatabase();
+    const row = await db.getFirstAsync<PhotoRow>(
+      `SELECT data FROM photos WHERE viewer_id = ? AND id = ? AND ${KEEP_ROWS}`,
+      personId,
+      id
+    );
+    const [photo] = row ? photosFromRows([row]) : [];
+    if (!photo) throw new Error('The saved capture could not be found.');
+    const result = await db.runAsync(
+      `UPDATE photos SET data = ? WHERE viewer_id = ? AND id = ? AND ${KEEP_ROWS}`,
+      JSON.stringify({ ...photo, uploadRequested: true }),
+      personId,
+      id
+    );
+    if (result.changes !== 1) throw new Error('Could not save the upload request.');
   });
 }
 
