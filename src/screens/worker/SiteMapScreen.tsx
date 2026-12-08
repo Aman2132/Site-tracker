@@ -3,10 +3,12 @@ import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import EmptyState from '@/components/common/EmptyState';
+import ExpandableMap from '@/components/common/ExpandableMap';
 import LoadingView from '@/components/common/LoadingView';
 import ScreenContainer from '@/components/common/ScreenContainer';
 import SiteCrewCard from '@/components/worker/SiteCrewCard';
 import SiteCrewMap from '@/components/worker/SiteCrewMap';
+import SiteMapSelection from '@/components/worker/SiteMapSelection';
 import { colors, spacing, typography } from '@/constants/theme';
 import { useSiteMapController } from '@/controllers/useSiteMapController';
 
@@ -44,7 +46,12 @@ export default function SiteMapScreen() {
       </View>
       {map.hasMap && placed ? (
         <View style={styles.mapArea}>
-          <SiteCrewMap crew={map.crew} me={map.me} now={map.now} fill />
+          <ExpandableMap>
+            <SiteCrewMap crew={map.crew} me={map.me} now={map.now} fill onSelectMember={map.selectMember} />
+            {map.selectedMember && (
+              <SiteMapSelection member={map.selectedMember} now={map.now} onDirections={map.openDirections} onClose={map.clearSelection} />
+            )}
+          </ExpandableMap>
         </View>
       ) : (
         <EmptyState

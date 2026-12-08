@@ -5,6 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import LoadingView from '@/components/common/LoadingView';
+import ExpandableMap from '@/components/common/ExpandableMap';
 import LiveCrewMap from '@/components/owner/LiveCrewMap';
 import MapControls from '@/components/owner/MapControls';
 import PersonDetailSheet from '@/components/owner/PersonDetailSheet';
@@ -19,7 +20,7 @@ export default function MapScreen() {
   if (!map.loaded || !map.initialCamera) return <LoadingView />;
 
   return (
-    <View style={styles.flex}>
+    <ExpandableMap>
       {map.hasLiveMap ? (
         <LiveCrewMap
           people={map.people}
@@ -68,8 +69,8 @@ export default function MapScreen() {
         </View>
       )}
 
-      {map.selectedPerson && <PersonDetailSheet person={map.selectedPerson} onClose={map.clearSelection} />}
-    </View>
+      {map.selectedPerson && <PersonDetailSheet person={map.selectedPerson} onClose={map.clearSelection} onDirections={map.openDirections} />}
+    </ExpandableMap>
   );
 }
 

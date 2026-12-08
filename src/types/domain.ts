@@ -169,7 +169,7 @@ export interface Photo {
   /** Pixel size of the original, for the dashboard's gallery layout. Absent on older captures. */
   width?: number;
   height?: number;
-  /** Small preview in Supabase. Absent for videos and older uploads. */
+  /** Public URL of the small preview. Absent for videos and some older uploads. */
   thumbUrl?: string;
   /**
    * Small preview saved on this phone (permanent app storage): made right
@@ -181,7 +181,7 @@ export interface Photo {
   localStamp?: {
     /** Unstamped original, retained so edits never draw over an earlier stamp. */
     sourceUri: string;
-    /** Capture time with its original UTC offset, even if the device timezone changes later. */
+    /** Capture's local date and time, frozen even if the device timezone changes later. */
     timeLabel: string;
     /** Undefined until the first successful render; empty string means rendered without a note. */
     renderedNote?: string;

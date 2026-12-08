@@ -4,7 +4,7 @@ import { logAdminAction } from '@/api/adminAuditApi';
 import { logEvent } from '@/api/eventsApi';
 import { updatePersonProfile } from '@/api/peopleApi';
 import { useCrewManagementController } from '@/controllers/useCrewManagementController';
-import { useCrewTrackingController } from '@/controllers/useCrewTrackingController';
+import { refreshCrewProfiles, useCrewTrackingController } from '@/controllers/useCrewTrackingController';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Person } from '@/types/domain';
 
@@ -12,7 +12,10 @@ jest.mock('@/constants/config', () => ({ HAS_FIREBASE_CONFIG: true }));
 jest.mock('@/api/peopleApi', () => ({ updatePersonProfile: jest.fn(async () => undefined) }));
 jest.mock('@/api/adminAuditApi', () => ({ logAdminAction: jest.fn(async () => undefined) }));
 jest.mock('@/api/eventsApi', () => ({ logEvent: jest.fn(async () => undefined) }));
-jest.mock('@/controllers/useCrewTrackingController', () => ({ useCrewTrackingController: jest.fn() }));
+jest.mock('@/controllers/useCrewTrackingController', () => ({
+  refreshCrewProfiles: jest.fn(),
+  useCrewTrackingController: jest.fn(),
+}));
 jest.mock('@/api/sitesApi', () => ({ fetchSitesByIds: jest.fn(async () => []) }));
 
 function person(overrides: Partial<Person>): Person {
@@ -65,6 +68,17 @@ describe('useCrewManagementController', () => {
       'Ramesh Kumar',
       'Pooja Devi',
     ]);
+  });
+
+  it('reports a refresh failure while keeping the roster available', async () => {
+    jest.mocked(refreshCrewProfiles).mockRejectedValueOnce(new Error('offline'));
+    const { result } = renderHook(() => useCrewManagementController());
+
+    await act(() => result.current.refresh());
+
+    expect(result.current.crew).toHaveLength(4);
+    expect(result.current.refreshError).toContain("Couldn't refresh");
+    expect(result.current.refreshing).toBe(false);
   });
 
   it('saves a new job title, trimmed, and records it in the activity feed', async () => {

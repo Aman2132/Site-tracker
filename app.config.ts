@@ -24,6 +24,7 @@ const config: ExpoConfig = {
   icon: './assets/icon.png',
   android: {
     package: 'com.sitetracker.app',
+    versionCode: 1,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       backgroundColor: '#1c4ff0',
@@ -37,6 +38,7 @@ const config: ExpoConfig = {
     ],
   },
   plugins: [
+    './scripts/withAndroidBuilds.cjs',
     [
       // The top-level `splash` key no longer exists; the splash is configured
       // through this plugin only.
@@ -108,6 +110,16 @@ const config: ExpoConfig = {
           // default set so older 32-bit Android devices are still supported.
           buildArchs: isProductionBuild ? undefined : ['arm64-v8a', 'x86_64'],
         },
+      },
+    ],
+    [
+      'expo-media-library',
+      {
+        // Saving is user-initiated from the full-screen viewer. Only ask for
+        // access to images; the app never browses the device gallery.
+        photosPermission: 'Site Tracker needs access to save photos to your gallery.',
+        savePhotosPermission: 'Site Tracker needs permission to save photos to your gallery.',
+        granularPermissions: ['photo'],
       },
     ],
   ],

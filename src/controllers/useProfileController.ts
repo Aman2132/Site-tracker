@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 
-import { updateOwnProfile } from '@/api/peopleApi';
+import { fetchPersonProfile, updateOwnProfile } from '@/api/peopleApi';
 import { HAS_FIREBASE_CONFIG, PROFILE } from '@/constants/config';
 import { refreshOwnProfile } from '@/controllers/refreshOwnProfile';
 import { performSignOut } from '@/controllers/useAuthController';
@@ -22,11 +22,33 @@ export function useProfileController() {
   const setProfile = useAuthStore(state => state.setProfile);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const settings = useSettingsController();
   const refreshWork = useCallback(async () => {
     await Promise.all([refreshOwnProfile(), settings.refresh()]);
   }, [settings.refresh]);
   const { refreshing, onRefresh } = usePullToRefresh(refreshWork);
+
+  const refresh = useCallback(async () => {
+    if (!HAS_FIREBASE_CONFIG || refreshing || !profile) return;
+    setRefreshing(true);
+    setError(null);
+    try {
+      const latest = await fetchPersonProfile(profile.id, 'server');
+      // A sign-out or a local profile save may have happened during the read.
+      if (useAuthStore.getState().profile !== profile) return;
+      if (!latest || latest.active === false) {
+        setError('Your profile is no longer active. Sign in again.');
+        return;
+      }
+      setProfile(latest);
+    } catch (error) {
+      console.warn('[profile] refresh failed', error);
+      setError("Couldn't refresh your profile. Check your connection and try again.");
+    } finally {
+      setRefreshing(false);
+    }
+  }, [profile, refreshing, setProfile]);
 
   const save = useCallback(
     async (changes: OwnProfileChanges) => {
@@ -36,7 +58,8 @@ export function useProfileController() {
       try {
         // Without a Firebase project (demo mode) there's nowhere to save — keep it on this device only.
         if (HAS_FIREBASE_CONFIG) await updateOwnProfile(profile.id, changes);
-        setProfile({ ...profile, ...changes });
+        const current = useAuthStore.getState().profile;
+        if (current?.id === profile.id) setProfile({ ...current, ...changes });
       } catch (error) {
         console.warn('[profile] save failed —', error);
         setError("Couldn't save that change. Check your connection and try again.");
@@ -79,6 +102,8 @@ export function useProfileController() {
     profile,
     email: currentUserEmail(),
     saving,
+    refresh,
+    refreshing,
     error,
     saveName,
     changeAvatar,

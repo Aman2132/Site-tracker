@@ -2,7 +2,8 @@ import { act, renderHook } from '@testing-library/react-native';
 
 import { refreshPhotoStamp } from '@/controllers/photoStampActions';
 import { usePhotoNoteController } from '@/controllers/usePhotoNoteController';
-import { setLocalPhotoNote } from '@/services/photoQueueStorage';
+import { setLocalPhotoInventory, setLocalPhotoNote } from '@/services/photoQueueStorage';
+import { countPhotoStampNoteLines } from '@/services/photoStampService';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useInventoryStore } from '@/store/useInventoryStore';
 import { usePhotoStore } from '@/store/usePhotoStore';
@@ -10,7 +11,11 @@ import { Photo } from '@/types/domain';
 
 jest.mock('@/controllers/useInventoryController', () => ({ useSiteInventoryFeed: jest.fn() }));
 jest.mock('@/api/inventoryApi', () => ({ logInventoryUsage: jest.fn() }));
-jest.mock('@/constants/config', () => ({ PHOTO_NOTE: { maxChars: 500 }, INVENTORY: { maxNoteChars: 500 } }));
+jest.mock('@/constants/config', () => ({
+  PHOTO_NOTE: { maxChars: 120, maxStampLines: 3 },
+  INVENTORY: { maxNoteChars: 500 },
+}));
+jest.mock('@/services/photoStampService', () => ({ countPhotoStampNoteLines: jest.fn() }));
 jest.mock('@/services/photoQueueStorage', () => ({
   setLocalPhotoNote: jest.fn(async () => undefined),
   setLocalPhotoInventory: jest.fn(async () => undefined),
@@ -100,4 +105,41 @@ it('blocks plain workers from linking or consuming inventory, and allows supervi
     });
   });
   expect(result.current.linkable.map(e => e.id)).toEqual(['inv-1']);
+});
+
+it('rejects a note over 120 characters before writing or stamping it', async () => {
+  const { result } = renderHook(() => usePhotoNoteController());
+  await act(async () => {
+    expect(await result.current.saveNote('a'.repeat(121), null, null)).toContain('120 characters');
+  });
+  expect(setLocalPhotoNote).not.toHaveBeenCalled();
+  expect(refreshPhotoStamp).not.toHaveBeenCalled();
+});
+
+it('requires the entire note to fit and accepts a note exactly at the line limit', async () => {
+  const stamped = { ...photo, localStamp: { sourceUri: photo.uri, timeLabel: 'capture time' } };
+  usePhotoStore.setState({ photos: [stamped] });
+  const { result } = renderHook(() => usePhotoNoteController());
+  jest.mocked(countPhotoStampNoteLines).mockResolvedValueOnce(4).mockResolvedValueOnce(3);
+  await act(async () => {
+    expect(await result.current.saveNote('a\nb\nc\nd', null, null)).toContain('3 lines');
+  });
+  expect(setLocalPhotoNote).not.toHaveBeenCalled();
+  await act(async () => {
+    expect(await result.current.saveNote('a\nb\nc', null, null)).toBeNull();
+  });
+  expect(setLocalPhotoNote).toHaveBeenCalledWith('worker', photo.id, 'a\nb\nc');
+});
+
+it('links an item from My Photos without changing or restamping the saved note', async () => {
+  const savedNote = 'Existing note';
+  usePhotoStore.setState({ photos: [{ ...photo, note: savedNote }] });
+  const { result } = renderHook(() => usePhotoNoteController({ inventoryOnly: true }));
+  await act(async () => {
+    expect(await result.current.saveNote('', 'inventory-item', null)).toBeNull();
+  });
+  expect(setLocalPhotoInventory).toHaveBeenCalledWith('worker', photo.id, 'inventory-item');
+  expect(usePhotoStore.getState().photos[0].note).toBe(savedNote);
+  expect(setLocalPhotoNote).not.toHaveBeenCalled();
+  expect(refreshPhotoStamp).not.toHaveBeenCalled();
 });

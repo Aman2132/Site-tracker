@@ -14,11 +14,13 @@ interface PhotoQueueRowProps {
   status?: PhotoSyncStatus;
   /** Upload just this photo. */
   onSync?: () => void;
-  /** Open the note sheet for this photo. */
-  onEditNote?: () => void;
+  /** Attach inventory proof to this photo. */
+  onLinkItem?: () => void;
+  /** Open the full-screen photo viewer. */
+  onOpen?: () => void;
 }
 
-export default function PhotoQueueRow({ photo, status, onSync, onEditNote }: PhotoQueueRowProps) {
+export default function PhotoQueueRow({ photo, status, onSync, onLinkItem, onOpen }: PhotoQueueRowProps) {
   const uploading = status === 'syncing';
   const failed = status === 'failed';
   const isLowAccuracy = photo.accuracy > GEOTAG_ACCURACY.goodMeters;
@@ -26,7 +28,14 @@ export default function PhotoQueueRow({ photo, status, onSync, onEditNote }: Pho
   return (
     <View style={styles.card}>
       <View style={styles.row}>
-        <Image source={{ uri: photo.localThumbUri ?? photo.uri }} style={styles.thumb} />
+        <TouchableOpacity
+          onPress={onOpen}
+          disabled={!onOpen}
+          accessibilityRole="button"
+          accessibilityLabel="Open photo"
+        >
+          <Image source={{ uri: photo.localThumbUri ?? photo.uri }} style={styles.thumb} />
+        </TouchableOpacity>
         <View style={styles.textColumn}>
           <Text style={styles.title}>
             {photo.mediaType === 'video' ? `▶ ${photo.task}` : photo.task}
@@ -66,20 +75,20 @@ export default function PhotoQueueRow({ photo, status, onSync, onEditNote }: Pho
           </Text>
         </View>
       </View>
-      {photo.note && photo.synced && <Text style={styles.note}>{photo.note}</Text>}
+      {photo.note && <Text style={styles.note}>{photo.note}</Text>}
       {!photo.synced && (
         <View style={styles.actions}>
           <TouchableOpacity
-            style={styles.noteButton}
-            onPress={onEditNote}
-            disabled={uploading || !onEditNote}
+            style={styles.linkButton}
+            onPress={onLinkItem}
+            disabled={uploading || !onLinkItem}
             activeOpacity={0.8}
             accessibilityRole="button"
-            accessibilityLabel={photo.note ? 'Edit note' : 'Add note'}
+            accessibilityLabel={photo.inventoryId ? 'Change linked item' : 'Link inventory item'}
           >
-            <Ionicons name="create-outline" size={16} color={colors.primary} />
-            <Text style={styles.noteButtonText} numberOfLines={2}>
-              {photo.note ?? (photo.inventoryId ? 'Item linked · add note' : 'Add note / item')}
+            <Ionicons name="cube-outline" size={16} color={colors.primary} />
+            <Text style={styles.linkButtonText} numberOfLines={2}>
+              {photo.inventoryId ? 'Item linked' : 'Link item'}
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -115,7 +124,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   note: { fontFamily: fontFamily.regular, fontSize: 13, color: colors.text },
   actions: { flexDirection: 'row', alignItems: 'stretch', gap: spacing.sm },
-  noteButton: {
+  linkButton: {
     flex: 1,
     minHeight: 48,
     flexDirection: 'row',
@@ -125,7 +134,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.primarySoft,
   },
-  noteButtonText: { flex: 1, fontFamily: fontFamily.semibold, fontSize: 13, color: colors.primary },
+  linkButtonText: { flex: 1, fontFamily: fontFamily.semibold, fontSize: 13, color: colors.primary },
   syncButton: {
     minHeight: 48,
     minWidth: 92,

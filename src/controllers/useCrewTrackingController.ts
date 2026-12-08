@@ -18,7 +18,7 @@ import { nextTrails } from '@/utils/geo';
  * static demo dataset instead, same spirit as useAuthController's bypass.
  */
 let crewSubscriptionWired = false;
-let unsubscribeCrew: (() => void) | null = null;
+let crewSubscription: ReturnType<typeof subscribeToCrew> | null = null;
 
 /** Stores a roster snapshot and extends everyone's motion trail with it. */
 function receiveCrew(people: Person[]) {
@@ -35,11 +35,11 @@ function wireCrewSubscriptionOnce() {
     receiveCrew(SEED_PEOPLE);
     return;
   }
-  unsubscribeCrew = subscribeToCrew(receiveCrew, error => {
+  crewSubscription = subscribeToCrew(receiveCrew, error => {
     // The server ended the listener (e.g. signed out underneath it). Let the
     // next owner screen that mounts subscribe again rather than stay frozen.
     console.warn('[crew] live roster stopped —', error.message);
-    unsubscribeCrew = null;
+    crewSubscription = null;
     crewSubscriptionWired = false;
   });
 }
@@ -50,47 +50,14 @@ function wireCrewSubscriptionOnce() {
  * in gets a fresh subscription.
  */
 export function stopCrewSubscription(): void {
-  unsubscribeCrew?.();
-  unsubscribeCrew = null;
+  crewSubscription?.unsubscribe();
+  crewSubscription = null;
   crewSubscriptionWired = false;
 }
 
-const REFRESH_TIMEOUT_MS = 5000;
-
-/**
- * Re-subscribes to the live crew roster + RTDB positions and resolves once the
- * first fresh snapshot arrives (or on error / 5s offline safety timeout).
- */
-export function refreshCrewSubscription(): Promise<void> {
-  if (!HAS_FIREBASE_CONFIG) {
-    receiveCrew(SEED_PEOPLE);
-    return Promise.resolve();
-  }
-  stopCrewSubscription();
-  crewSubscriptionWired = true;
-  return new Promise(resolve => {
-    let settled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const settle = () => {
-      if (settled) return;
-      settled = true;
-      if (timer) clearTimeout(timer);
-      resolve();
-    };
-    timer = setTimeout(settle, REFRESH_TIMEOUT_MS);
-    unsubscribeCrew = subscribeToCrew(
-      people => {
-        receiveCrew(people);
-        settle();
-      },
-      error => {
-        console.warn('[crew] live roster stopped —', error.message);
-        unsubscribeCrew = null;
-        crewSubscriptionWired = false;
-        settle();
-      }
-    );
-  });
+export async function refreshCrewProfiles(): Promise<void> {
+  wireCrewSubscriptionOnce();
+  await crewSubscription?.refreshProfiles();
 }
 
 export function useCrewTrackingController() {
