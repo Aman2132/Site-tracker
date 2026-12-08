@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react-native';
 
 import { fetchPersonProfile, updateOwnProfile } from '@/api/peopleApi';
 import { useProfileController } from '@/controllers/useProfileController';
+import { useSettingsController } from '@/controllers/useSettingsController';
 import { pickAvatarImage } from '@/services/avatarService';
 import { useAuthStore } from '@/store/useAuthStore';
 import { PersonProfile } from '@/types/domain';
@@ -14,7 +15,7 @@ jest.mock('@/api/peopleApi', () => ({
 jest.mock('@/services/avatarService', () => ({ pickAvatarImage: jest.fn() }));
 jest.mock('@/services/authService', () => ({ currentUserEmail: jest.fn(() => 'pooja@site.com') }));
 jest.mock('@/controllers/useAuthController', () => ({ performSignOut: jest.fn(async () => undefined) }));
-jest.mock('@/controllers/useSettingsController', () => ({ useSettingsController: () => ({}) }));
+jest.mock('@/controllers/useSettingsController', () => ({ useSettingsController: jest.fn() }));
 
 const me: PersonProfile = {
   id: 'worker-9',
@@ -25,9 +26,21 @@ const me: PersonProfile = {
 };
 
 describe('useProfileController', () => {
+  const refreshSettings = jest.fn(async () => undefined);
   beforeEach(() => {
     jest.clearAllMocks();
     (updateOwnProfile as jest.Mock).mockResolvedValue(undefined);
+    refreshSettings.mockResolvedValue(undefined);
+    jest.mocked(useSettingsController).mockReturnValue({
+      version: '1.0.0',
+      location: null,
+      onLocationAction: jest.fn(async () => undefined),
+      notificationAccess: null,
+      notificationsOn: false,
+      setNotifications: jest.fn(async () => undefined),
+      busy: false,
+      refresh: refreshSettings,
+    });
     useAuthStore.setState({ profile: me });
   });
 
@@ -44,6 +57,7 @@ describe('useProfileController', () => {
     await act(() => result.current.refresh());
 
     expect(fetchPersonProfile).toHaveBeenCalledWith(me.id, 'server');
+    expect(refreshSettings).toHaveBeenCalledTimes(1);
     expect(result.current.profile).toEqual(latest);
     expect(result.current.refreshing).toBe(false);
   });
@@ -55,6 +69,64 @@ describe('useProfileController', () => {
     await act(() => result.current.refresh());
 
     expect(result.current.profile).toEqual(me);
+    expect(result.current.error).toContain("Couldn't refresh");
+    expect(result.current.refreshing).toBe(false);
+  });
+
+  it('ignores overlapping refreshes and clears the spinner when the request finishes', async () => {
+    let resolveProfile!: (profile: PersonProfile) => void;
+    jest.mocked(fetchPersonProfile).mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolveProfile = resolve;
+        })
+    );
+    const { result } = renderHook(() => useProfileController());
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.refresh();
+    });
+    expect(result.current.refreshing).toBe(true);
+
+    await act(() => result.current.refresh());
+    expect(fetchPersonProfile).toHaveBeenCalledTimes(1);
+    expect(refreshSettings).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveProfile(me);
+      await pending;
+    });
+    expect(result.current.refreshing).toBe(false);
+  });
+
+  it('does not overwrite a profile saved while a refresh was in flight', async () => {
+    let resolveProfile!: (profile: PersonProfile) => void;
+    jest.mocked(fetchPersonProfile).mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolveProfile = resolve;
+        })
+    );
+    const { result } = renderHook(() => useProfileController());
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.refresh();
+    });
+    const edited = { ...me, name: 'New local name' };
+    act(() => useAuthStore.getState().setProfile(edited));
+    await act(async () => {
+      resolveProfile(me);
+      await pending;
+    });
+    expect(result.current.profile).toEqual(edited);
+    expect(result.current.refreshing).toBe(false);
+  });
+
+  it('reports settings refresh failures and clears the spinner', async () => {
+    jest.mocked(fetchPersonProfile).mockResolvedValueOnce(me);
+    refreshSettings.mockRejectedValueOnce(new Error('settings unavailable'));
+    const { result } = renderHook(() => useProfileController());
+    await act(() => result.current.refresh());
     expect(result.current.error).toContain("Couldn't refresh");
     expect(result.current.refreshing).toBe(false);
   });
