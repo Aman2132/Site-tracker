@@ -84,6 +84,20 @@ export async function fetchPersonProfile(
   return { id: snap.id, ...(snap.data() as Omit<PersonProfile, 'id'>) };
 }
 
+/** Keep assignment and inventory permission changes current without signing in again. */
+export function subscribeToPersonProfile(
+  uid: string,
+  onChange: (profile: PersonProfile | null) => void,
+  onError: (error: Error) => void
+) {
+  return onSnapshot(
+    doc(firestore, 'people', uid),
+    snapshot =>
+      onChange(snapshot.exists() ? ({ id: snapshot.id, ...snapshot.data() } as PersonProfile) : null),
+    onError
+  );
+}
+
 /** A small rotating palette for self-registered workers, since they don't pick a color at signup. */
 const SELF_SIGNUP_COLORS = ['#1a73e8', '#188038', '#a142f4', '#f29900', '#d93025', '#12b5cb'];
 
@@ -133,10 +147,7 @@ export async function updatePersonProfile(uid: string, changes: PersonProfileCha
  * fires if either listener is ended by the server (e.g. permission denied);
  * both are torn down then, and the caller must re-subscribe.
  */
-export function subscribeToCrew(
-  onChange: (people: Person[]) => void,
-  onError: (error: Error) => void
-) {
+export function subscribeToCrew(onChange: (people: Person[]) => void, onError: (error: Error) => void) {
   const roster = collection(firestore, 'people');
   let profiles: PersonProfile[] = [];
   let positions: Record<string, LivePosition> = {};

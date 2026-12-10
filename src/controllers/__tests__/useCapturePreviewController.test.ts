@@ -98,3 +98,14 @@ it('never exposes another account’s preview or last photo', () => {
   expect(result.current.preview).toBeNull();
   expect(result.current.lastPhoto?.id).toBe('new');
 });
+
+it('offers inventory linking to a delegated worker only at an assigned editing site', () => {
+  const profile = useAuthStore.getState().profile!;
+  useAuthStore.getState().setProfile({ ...profile, siteIds: ['site'], inventoryEditSiteIds: ['site'] });
+  usePhotoStore.getState().setPhotos([photo('new', { siteId: 'site' })], profile.id);
+  const { result } = renderHook(() => useCapturePreviewController('new'));
+  expect(result.current.canUseInventory).toBe(true);
+  act(() => useAuthStore.getState().setProfile({ ...profile, siteIds: ['site'], inventoryEditSiteIds: [] }));
+  expect(result.current.canUseInventory).toBe(false);
+  expect(syncOne).not.toHaveBeenCalled();
+});

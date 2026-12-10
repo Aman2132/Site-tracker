@@ -69,6 +69,8 @@ export interface PersonProfile {
   avatar?: string;
   /** Sites this person is assigned to (`sites/{id}`); set by an owner from the admin dashboard. Missing means none. */
   siteIds?: string[];
+  /** Extra sites where an admin granted inventory editing; assignment is still required. */
+  inventoryEditSiteIds?: string[];
   /** Contact + grouping details the admin dashboard records when it invites someone. */
   email?: string;
   phone?: string;
@@ -302,8 +304,38 @@ export interface SiteInventoryAllocation {
   supervisorReviewedAt?: number;
 }
 
+export interface InventoryUsageRecord {
+  id: string;
+  allocationId: string;
+  siteId: string;
+  name?: string;
+  unit?: string;
+  quantity: number;
+  note?: string;
+  proofPhotoIds: string[];
+  actorId: string;
+  actorName: string;
+  actorRole: 'supervisor' | 'crew' | 'admin';
+  at: number;
+}
+
+export interface InventoryUsageDraft {
+  siteId: string;
+  allocationId: string;
+  quantity: string;
+  note: string;
+  proofPhotoIds: string[];
+}
+
+export type PendingInventoryUsage = InventoryUsageRecord;
+
 /** What the crew fill in; the rest is stamped by the controller. */
 export type InventoryDraft = Pick<
   InventoryEntry,
   'siteId' | 'name' | 'quantity' | 'unit' | 'note' | 'packCount' | 'packSize'
 >;
+
+export interface InventoryUsageState {
+  draft: InventoryUsageDraft | null;
+  queue: PendingInventoryUsage[];
+}

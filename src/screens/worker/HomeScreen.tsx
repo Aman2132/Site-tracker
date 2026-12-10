@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import InitialsAvatar from '@/components/common/InitialsAvatar';
 import ScreenContainer from '@/components/common/ScreenContainer';
 import StatRow from '@/components/common/StatRow';
+import AssignedSitesCard from '@/components/worker/AssignedSitesCard';
 import CheckInCard from '@/components/worker/CheckInCard';
 import PauseToggleRow from '@/components/worker/PauseToggleRow';
 import ShareStatusCard from '@/components/worker/ShareStatusCard';
@@ -39,10 +40,7 @@ export default function HomeScreen() {
   const refreshWork = useCallback(async () => {
     const fresh = await refreshOwnProfile();
     if (!fresh) return;
-    await Promise.all([
-      shift.refreshSitesWithProfile(fresh),
-      ...(shift.active ? [siteCrew.refresh()] : []),
-    ]);
+    await Promise.all([shift.refreshSitesWithProfile(fresh), ...(shift.active ? [siteCrew.refresh()] : [])]);
   }, [shift.active, shift.refreshSitesWithProfile, siteCrew.refresh]);
   const { refreshing, onRefresh } = usePullToRefresh(refreshWork);
 
@@ -98,6 +96,11 @@ export default function HomeScreen() {
               onCheckOut={shift.checkOut}
             />
             <PauseToggleRow paused={shift.paused} onToggle={shift.togglePause} />
+            <AssignedSitesCard
+              sites={shift.sites}
+              currentSiteId={shift.active.siteId}
+              lastCheckedInSiteId={shift.lastCheckedInSiteId}
+            />
             <StatRow
               label="Waiting to upload"
               value={pendingCount}
@@ -116,6 +119,7 @@ export default function HomeScreen() {
           <>
             <CheckInCard
               sites={shift.sites}
+              lastCheckedInSiteId={shift.lastCheckedInSiteId}
               loading={shift.loading || shift.loadingSites}
               busy={shift.busy}
               error={shift.error}

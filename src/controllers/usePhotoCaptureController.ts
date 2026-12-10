@@ -10,6 +10,7 @@ import { watchCompassHeading } from '@/services/motionService';
 import { requestForegroundLocationPermission } from '@/services/permissionsService';
 import { addLocalPhoto } from '@/services/photoQueueStorage';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useInventoryUsageStore } from '@/store/useInventoryUsageStore';
 import { usePhotoStore } from '@/store/usePhotoStore';
 import { useShiftStore } from '@/store/useShiftStore';
 import { GeoFix, Photo } from '@/types/domain';
@@ -17,6 +18,7 @@ import { FlashMode } from '@/utils/camera';
 import { plusCodeFor } from '@/utils/geo';
 import { photoStampTime } from '@/utils/photoStamp';
 import { captureFileName, displaySize, newLocalPhotoId } from '@/utils/photos';
+import { canEditSiteInventory, hasOwnerAccess } from '@/utils/roles';
 
 const TAG = '[capture]';
 const errText = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
@@ -39,6 +41,17 @@ async function keepFileLogged(photo: Photo): Promise<string> {
 
 /** The site the person is checked in at right now, stamped on each capture. Absent when not checked in. */
 function currentSite(): { siteId: string } | Record<string, never> {
+  const profile = useAuthStore.getState().profile;
+  const usage = useInventoryUsageStore.getState();
+  const draft = profile ? usage.byPerson[profile.id]?.draft : null;
+  if (
+    profile &&
+    hasOwnerAccess(profile.appRole) &&
+    usage.captureFor === profile.id &&
+    draft &&
+    canEditSiteInventory(profile, draft.siteId)
+  )
+    return { siteId: draft.siteId };
   const siteId = useShiftStore.getState().active?.siteId;
   return siteId ? { siteId } : {};
 }

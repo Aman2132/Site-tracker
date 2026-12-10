@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { createPersonProfile, fetchPersonProfile, savePushToken } from '@/api/peopleApi';
+import {
+  createPersonProfile,
+  fetchPersonProfile,
+  savePushToken,
+  subscribeToPersonProfile,
+} from '@/api/peopleApi';
 import { HAS_FIREBASE_CONFIG } from '@/constants/config';
 import { colors } from '@/constants/theme';
 import { stopEventsSubscription } from '@/controllers/useActivityFeedController';
@@ -107,6 +112,25 @@ export function useAuthSessionController() {
       registerPush(firebaseUser.uid);
     });
   }, [setProfile, setSignedOutReason]);
+
+  const personId = profile?.id;
+  useEffect(() => {
+    if (!personId || !HAS_FIREBASE_CONFIG) return;
+    return subscribeToPersonProfile(
+      personId,
+      fresh => {
+        if (currentUserId() !== personId) return;
+        if (!fresh || fresh.active === false) {
+          setSignedOutReason(fresh ? DEACTIVATED_MESSAGE : NO_PROFILE_MESSAGE);
+          stopLiveFeeds();
+          stopSharing().catch(error => console.warn('[auth] stop sharing failed', error));
+          signOutUser().catch(error => console.warn('[auth] sign-out failed', error));
+          setProfile(null);
+        } else setProfile(fresh);
+      },
+      error => console.warn('[auth] profile updates stopped', error)
+    );
+  }, [personId, setProfile, setSignedOutReason]);
 
   return { profile, initializing: profile === undefined };
 }
@@ -229,8 +253,7 @@ function devProfileFor(email: string): PersonProfile {
     : lower.includes('supervisor')
       ? 'supervisor'
       : 'owner';
-  const role =
-    appRole === 'owner' ? 'Site owner' : appRole === 'supervisor' ? 'Supervisor' : 'Field worker';
+  const role = appRole === 'owner' ? 'Site owner' : appRole === 'supervisor' ? 'Supervisor' : 'Field worker';
   return {
     id: `dev-${lower}`,
     name,

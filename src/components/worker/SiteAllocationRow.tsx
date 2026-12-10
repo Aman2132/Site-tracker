@@ -2,8 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
+import InventoryPhotoGallery from './InventoryPhotoGallery';
+
 import { colors, fontFamily, radius, spacing } from '@/constants/theme';
-import { SiteInventoryAllocation } from '@/types/domain';
+import { Photo, SiteInventoryAllocation } from '@/types/domain';
 import { formatDayTime } from '@/utils/formatters';
 import {
   allocationBalance,
@@ -21,10 +23,12 @@ export default function SiteAllocationRow({
   allocation,
   siteName,
   onLogUsage,
+  photos = [],
 }: {
   allocation: SiteInventoryAllocation;
   siteName?: string;
-  onLogUsage: () => void;
+  onLogUsage?: () => void;
+  photos?: Photo[];
 }) {
   const balance = allocationBalance(allocation);
   const overDrawn = balance < -1e-9;
@@ -68,6 +72,7 @@ export default function SiteAllocationRow({
         <Text style={styles.used}>
           {formatQuantity(allocation.usedQuantity)} {allocation.unit} used
         </Text>
+        {photos.length > 0 && <InventoryPhotoGallery photos={photos} />}
 
         {allocation.supervisorNote ? (
           <Text style={styles.note} numberOfLines={3}>
@@ -104,17 +109,19 @@ export default function SiteAllocationRow({
         </View>
       </View>
 
-      <View style={styles.actions}>
-        <TouchableOpacity
-          style={[styles.action, styles.actionPrimary]}
-          onPress={onLogUsage}
-          activeOpacity={0.8}
-          accessibilityLabel={`Log usage for ${allocation.name}`}
-        >
-          <Ionicons name="remove-circle-outline" size={15} color={colors.white} />
-          <Text style={styles.actionTextPrimary}>Used</Text>
-        </TouchableOpacity>
-      </View>
+      {onLogUsage && (
+        <View style={styles.actions}>
+          <TouchableOpacity
+            style={[styles.action, styles.actionPrimary]}
+            onPress={onLogUsage}
+            activeOpacity={0.8}
+            accessibilityLabel={`Log usage for ${allocation.name}`}
+          >
+            <Ionicons name="remove-circle-outline" size={15} color={colors.white} />
+            <Text style={styles.actionTextPrimary}>Record usage</Text>
+          </TouchableOpacity>
+        </View>
+      )}
     </View>
   );
 }

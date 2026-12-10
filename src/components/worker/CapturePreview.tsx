@@ -23,6 +23,8 @@ interface CapturePreviewProps {
   onClose: () => void;
   onAddNote: () => void;
   onUpload: () => void;
+  onUseInventory?: () => void;
+  attachingToUsage?: boolean;
 }
 
 /** Full-screen review of one capture, with one explicit upload action. */
@@ -34,6 +36,8 @@ export default function CapturePreview({
   onClose,
   onAddNote,
   onUpload,
+  onUseInventory,
+  attachingToUsage,
 }: CapturePreviewProps) {
   const insets = useSafeAreaInsets();
   useEffect(() => {
@@ -102,34 +106,53 @@ export default function CapturePreview({
         ) : null}
       </ScrollView>
       <View style={styles.footer}>
-        <TouchableOpacity
-          onPress={photo.synced ? onClose : onUpload}
-          disabled={uploading}
-          style={[styles.primary, uploading && styles.busy]}
-          accessibilityRole="button"
-        >
-          {uploading ? (
-            <ActivityIndicator color={colors.white} />
-          ) : (
-            <Ionicons
-              name={photo.synced ? 'camera-outline' : 'cloud-upload-outline'}
-              size={20}
-              color={colors.white}
-            />
-          )}
-          <Text style={styles.primaryText}>
-            {photo.synced
-              ? 'Take another photo'
-              : uploading
-                ? 'Uploading…'
-                : error
-                  ? 'Retry upload'
-                  : 'Upload'}
-          </Text>
-        </TouchableOpacity>
+        {onUseInventory && (
+          <TouchableOpacity
+            onPress={onUseInventory}
+            disabled={uploading}
+            style={attachingToUsage ? styles.primary : styles.noteButton}
+            accessibilityRole="button"
+          >
+            <Text style={attachingToUsage ? styles.saveInventoryText : styles.link}>
+              {attachingToUsage ? 'Attach photo to usage' : 'Use for inventory'}
+            </Text>
+          </TouchableOpacity>
+        )}
+        {attachingToUsage && (
+          <Text style={styles.caption}>Attach this photo, then save the quantity used in Inventory.</Text>
+        )}
+        {!(attachingToUsage && onUseInventory) && (
+          <TouchableOpacity
+            onPress={photo.synced ? onClose : onUpload}
+            disabled={uploading}
+            style={[styles.primary, uploading && styles.busy]}
+            accessibilityRole="button"
+          >
+            {uploading ? (
+              <ActivityIndicator color={colors.white} />
+            ) : (
+              <Ionicons
+                name={photo.synced ? 'camera-outline' : 'cloud-upload-outline'}
+                size={20}
+                color={colors.white}
+              />
+            )}
+            <Text style={styles.primaryText}>
+              {photo.synced
+                ? 'Take another photo'
+                : uploading
+                  ? 'Uploading…'
+                  : error
+                    ? 'Retry upload'
+                    : 'Upload'}
+            </Text>
+          </TouchableOpacity>
+        )}
         {!photo.synced && (
           <TouchableOpacity onPress={onClose} style={styles.back} accessibilityRole="button">
-            <Text style={styles.link}>{uploading ? 'Back to camera' : 'Upload later'}</Text>
+            <Text style={styles.link}>
+              {attachingToUsage ? 'Retake photo' : uploading ? 'Back to camera' : 'Upload later'}
+            </Text>
           </TouchableOpacity>
         )}
       </View>
@@ -138,6 +161,7 @@ export default function CapturePreview({
 }
 
 const styles = StyleSheet.create({
+  saveInventoryText: { ...typography.bodyMedium, color: colors.white },
   screen: { backgroundColor: colors.surface },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm },
   back: { padding: spacing.md, alignItems: 'center', justifyContent: 'center' },

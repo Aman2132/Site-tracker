@@ -5,6 +5,7 @@ import { fetchPersonProfile, reportCheckedInSite, reportPauseState } from '@/api
 import { closeSession, openSession } from '@/api/sessionsApi';
 import { fetchSitesByIds } from '@/api/sitesApi';
 import { HAS_FIREBASE_CONFIG } from '@/constants/config';
+import { rememberSiteVisit } from '@/controllers/useSiteVisitHistoryController';
 import { requestActivityRecognitionPermission } from '@/services/activityRecognitionService';
 import { getAttendanceLocation } from '@/services/attendanceLocationService';
 import { requestLocationPermissions } from '@/services/permissionsService';
@@ -12,7 +13,9 @@ import { startSharing, stopSharing } from '@/services/sharingService';
 import { loadShift, saveShift } from '@/services/shiftStorage';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useShiftStore } from '@/store/useShiftStore';
+import { useSiteVisitStore } from '@/store/useSiteVisitStore';
 import { ActiveShift, PersonProfile, Site } from '@/types/domain';
+import { prioritizeSites } from '@/utils/sitePriority';
 
 const warn = (what: string) => (error: unknown) => console.warn(`[shift] ${what} —`, error);
 
@@ -57,6 +60,7 @@ async function checkInAt(site: Site): Promise<string | null> {
     }
   }
   await setShift({ siteId: site.id, siteName: site.name, checkedInAt: now, sessionId, paused: false });
+  await rememberSiteVisit(me.id, site.id, now);
   startSharing().catch(warn('start sharing failed'));
   if (HAS_FIREBASE_CONFIG) {
     reportPauseState(me.id, false).catch(warn('pause state failed'));
@@ -163,6 +167,8 @@ export function useShiftController() {
   const personId = useAuthStore(state => state.profile?.id);
   const active = useShiftStore(state => state.active);
   const sites = useShiftStore(state => state.sites);
+  const visits = useSiteVisitStore(state => (personId ? state.byPerson[personId] : undefined)) ?? {};
+  const priority = prioritizeSites(sites, active?.siteId, visits);
   const loaded = useShiftStore(state => state.loaded);
   const [loadingSites, setLoadingSites] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -237,7 +243,8 @@ export function useShiftController() {
   return {
     active,
     paused: active?.paused ?? false,
-    sites,
+    sites: priority.sites,
+    lastCheckedInSiteId: priority.lastCheckedInSiteId,
     /** True until the saved shift has been read, so Home doesn't flash the check-in picker for someone mid-shift. */
     loading: !loaded,
     loadingSites,

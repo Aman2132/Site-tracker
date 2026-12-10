@@ -3,15 +3,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { usePhotoQueueController } from '@/controllers/usePhotoQueueController';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useInventoryUsageStore } from '@/store/useInventoryUsageStore';
 import { usePhotoStore } from '@/store/usePhotoStore';
 import { Photo } from '@/types/domain';
-import { hasOwnerAccess } from '@/utils/roles';
+import { canEditSiteInventory, hasOwnerAccess } from '@/utils/roles';
 
 /** Open each finished capture for review. Only Upload approves sending that photo. */
 export function useCapturePreviewController(lastCaptureId: string | null) {
   const { syncOne, syncStatus } = usePhotoQueueController();
   const photos = usePhotoStore(state => state.photos);
   const profile = useAuthStore(state => state.profile);
+  const captureFor = useInventoryUsageStore(state => state.captureFor);
   const [previewId, setPreviewId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -19,7 +21,15 @@ export function useCapturePreviewController(lastCaptureId: string | null) {
   }, [lastCaptureId]);
 
   const closePreview = useCallback(() => setPreviewId(null), []);
-  useFocusEffect(useCallback(() => closePreview, [closePreview]));
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        closePreview();
+        useInventoryUsageStore.getState().setCaptureFor(null);
+      },
+      [closePreview]
+    )
+  );
 
   const preview = photos.find(photo => photo.id === previewId && photo.personId === profile?.id) ?? null;
   const lastPhoto = useMemo(
@@ -37,6 +47,10 @@ export function useCapturePreviewController(lastCaptureId: string | null) {
 
   return {
     preview,
+    canUseInventory: Boolean(
+      preview?.siteId && preview.mediaType !== 'video' && canEditSiteInventory(profile, preview.siteId)
+    ),
+    attachingToUsage: captureFor === profile?.id,
     lastPhoto,
     photosTab: hasOwnerAccess(profile?.appRole) ? 'Photos' : 'MyPhotos',
     openPreview: setPreviewId,

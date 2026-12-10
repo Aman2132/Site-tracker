@@ -2,11 +2,14 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
+import SiteCheckInTag from './SiteCheckInTag';
+
 import { colors, fontFamily, radius, shadow, spacing } from '@/constants/theme';
 import { Site } from '@/types/domain';
 
 interface CheckInCardProps {
   sites: Site[];
+  lastCheckedInSiteId?: string;
   loading: boolean;
   busy: boolean;
   error: string | null;
@@ -15,7 +18,15 @@ interface CheckInCardProps {
 }
 
 /** Shown while checked out: one button per assigned site. Location is shared only once checked in. */
-export default function CheckInCard({ sites, loading, busy, error, onCheckIn, onRefresh }: CheckInCardProps) {
+export default function CheckInCard({
+  sites,
+  lastCheckedInSiteId,
+  loading,
+  busy,
+  error,
+  onCheckIn,
+  onRefresh,
+}: CheckInCardProps) {
   return (
     <View style={styles.card}>
       <Text style={styles.title}>Start your shift</Text>
@@ -45,6 +56,7 @@ export default function CheckInCard({ sites, loading, busy, error, onCheckIn, on
             <View style={styles.siteText}>
               <Text style={styles.siteName}>{site.name}</Text>
               {site.code ? <Text style={styles.siteCode}>{site.code}</Text> : null}
+              <SiteCheckInTag current={false} previous={site.id === lastCheckedInSiteId} />
             </View>
             <Text style={styles.action}>Check in</Text>
           </TouchableOpacity>

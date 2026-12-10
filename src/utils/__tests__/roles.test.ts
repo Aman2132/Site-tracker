@@ -1,6 +1,31 @@
-import { canManageInventoryInApp, hasOwnerAccess, isSupervisorRole, roleLabel } from '@/utils/roles';
+import { PersonProfile } from '@/types/domain';
+import {
+  canEditSiteInventory,
+  canManageInventoryInApp,
+  hasOwnerAccess,
+  isSupervisorRole,
+  roleLabel,
+} from '@/utils/roles';
 
 describe('roles helpers', () => {
+  it('grants delegated site editing without changing role and requires active assignment', () => {
+    const worker: PersonProfile = {
+      id: 'worker',
+      name: 'Worker',
+      role: 'Mason',
+      color: 'blue',
+      appRole: 'worker',
+      siteIds: ['site'],
+      inventoryEditSiteIds: ['site', 'other'],
+    };
+    expect(canEditSiteInventory(worker, 'site')).toBe(true);
+    expect(canEditSiteInventory(worker, 'other')).toBe(false);
+    expect(canEditSiteInventory({ ...worker, active: false }, 'site')).toBe(false);
+    expect(canEditSiteInventory({ ...worker, inventoryEditSiteIds: [] }, 'site')).toBe(false);
+    expect(canEditSiteInventory({ ...worker, appRole: 'supervisor', inventoryEditSiteIds: [] }, 'site')).toBe(
+      true
+    );
+  });
   it('grants owner access only to owner and superadmin', () => {
     expect(hasOwnerAccess('owner')).toBe(true);
     expect(hasOwnerAccess('superadmin')).toBe(true);

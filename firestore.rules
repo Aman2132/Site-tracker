@@ -36,6 +36,44 @@ service cloud.firestore {
       return isActive() && me().appRole == 'supervisor';
     }
 
+    function assignedToInventorySite(siteId) {
+      return isActive() && siteId in me().get('siteIds', []);
+    }
+
+    function editsInventorySite(siteId) {
+      return assignedToInventorySite(siteId)
+        && (isOwner() || isSupervisor() || siteId in me().get('inventoryEditSiteIds', []));
+    }
+
+    function proofAtSite(ids, index, siteId) {
+      return ids.size() <= index || (
+        get(/databases/$(database)/documents/photos/$(ids[index])).data.siteId == siteId
+        && get(/databases/$(database)/documents/photos/$(ids[index])).data.get('mediaType', 'photo') == 'photo');
+    }
+
+    function validProofs(ids, siteId) {
+      return ids is list && ids.size() <= 6
+        && proofAtSite(ids, 0, siteId) && proofAtSite(ids, 1, siteId)
+        && proofAtSite(ids, 2, siteId) && proofAtSite(ids, 3, siteId)
+        && proofAtSite(ids, 4, siteId) && proofAtSite(ids, 5, siteId);
+    }
+
+    // A stock change must accompany a new attributed consumption record.
+    function newUsageForStock(data, before, allocationId, projectItemId) {
+      let usageId = data.lastUsageId;
+      let usage = getAfter(/databases/$(database)/documents/inventoryUsage/$(usageId)).data;
+      return !exists(/databases/$(database)/documents/inventoryUsage/$(usageId))
+        && usage.actorId == request.auth.uid && editsInventorySite(usage.siteId)
+        && usage.projectItemId == projectItemId
+        && (allocationId == '' || usage.allocationId == allocationId)
+        && usage.quantity is number && usage.quantity > 0
+        && data.usedQuantity is number
+        && data.usedQuantity - before.get('usedQuantity', 0) > 0
+        && math.abs(data.usedQuantity - before.get('usedQuantity', 0) - usage.quantity) < 0.001
+        && data.supervisorUpdatedById == request.auth.uid
+        && data.supervisorUpdatedAt is number;
+    }
+
     function validAttendanceLocation(location) {
       return location is map
         && location.keys().hasOnly(['lat', 'lng', 'accuracy', 'capturedAt'])
@@ -78,12 +116,15 @@ service cloud.firestore {
       // appRole is NOT in this list: granting/revoking admin is superadmin-only (next rule).
       // A plain owner also can't deactivate a superadmin.
       allow update: if isOwner()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'active', 'siteIds', 'email', 'phone', 'team', 'invitedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'active', 'siteIds', 'inventoryEditSiteIds', 'email', 'phone', 'team', 'invitedAt'])
         && request.resource.data.role is string
         && request.resource.data.role.size() > 0
         && request.resource.data.role.size() <= 60
         && request.resource.data.get('active', true) is bool
         && request.resource.data.get('siteIds', []) is list
+        && request.resource.data.get('inventoryEditSiteIds', []) is list
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['inventoryEditSiteIds'])
+          || request.resource.data.get('siteIds', []).hasAll(request.resource.data.get('inventoryEditSiteIds', [])))
         && (uid != request.auth.uid
             || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['active']))
         && (resource.data.appRole != 'superadmin' || isSuperadmin()
@@ -211,7 +252,10 @@ service cloud.firestore {
     //    ORPHAN FILE behind. The project owner left this note for themselves.
     //    Full checklist: docs/READ-BEFORE-BUILDING-PHOTO-DELETION.md
     match /photos/{photoId} {
-      allow read: if isOwner() || (signedIn() && resource.data.personId == request.auth.uid);
+      allow read: if isOwner() || (isActive() && resource.data.personId == request.auth.uid)
+        || (isActive() && exists(/databases/$(database)/documents/inventoryPhotoLinks/$(photoId))
+          && get(/databases/$(database)/documents/inventoryPhotoLinks/$(photoId)).data.siteId == resource.data.siteId
+          && assignedToInventorySite(get(/databases/$(database)/documents/inventoryPhotoLinks/$(photoId)).data.siteId));
       allow create: if isActive() && request.resource.data.personId == request.auth.uid;
       allow update: if false;
       allow delete: if isOwner();
@@ -261,10 +305,9 @@ service cloud.firestore {
     }
 
     match /inventory/{entryId} {
-      // Only owners and supervisors assigned to the entry's site may read or write
-      // inventory; plain crew (`worker`) have no inventory access.
+      // All assigned people can read; supervisors and site editors can update.
       allow read: if isOwner()
-        || (isSupervisor() && (resource == null || resource.data.siteId in me().get('siteIds', [])));
+        || (isActive() && (resource == null || assignedToInventorySite(resource.data.siteId)));
       // New stock items are added by admins only; supervisors update existing stock.
       allow create: if isOwner()
         && request.resource.data.personId == request.auth.uid
@@ -276,8 +319,7 @@ service cloud.firestore {
         ]);
       // Logging usage: supervisor assigned to the entry's site, appending one entry
       // to `usage` and bumping `usedQuantity`, plus supervisor highlight metadata.
-      allow update: if isSupervisor()
-        && resource.data.siteId in me().get('siteIds', [])
+      allow update: if editsInventorySite(resource.data.siteId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'usage', 'usedQuantity',
           'supervisorUpdatedAt', 'supervisorUpdatedBy', 'supervisorUpdatedById',
@@ -289,10 +331,9 @@ service cloud.firestore {
         && request.resource.data.supervisorUpdatedById == request.auth.uid
         && request.resource.data.supervisorUpdatedAt is number;
       // Supervisor editing a legacy entry at their assigned site.
-      allow update: if isSupervisor()
-        && resource.data.siteId in me().get('siteIds', [])
+      allow update: if editsInventorySite(resource.data.siteId)
         && validInventory(request.resource.data)
-        && request.resource.data.siteId in me().get('siteIds', [])
+        && editsInventorySite(request.resource.data.siteId)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['personId', 'personName', 'receivedAt', 'createdAt'])
         && request.resource.data.supervisorUpdatedById == request.auth.uid
         && request.resource.data.supervisorUpdatedAt is number;
@@ -309,54 +350,63 @@ service cloud.firestore {
       allow write: if isOwner();
     }
 
-    // Project-level stock pool: admins create/edit/delete; supervisors can read
-    // and have their site usage roll up into `usedQuantity` with highlight metadata.
+    // Field consumption updates parent stock atomically; it does not read the project pool.
     match /projectInventory/{itemId} {
       allow read: if isOwner() || isSupervisor();
       allow create, delete: if isOwner();
       allow update: if isOwner();
-      allow update: if isSupervisor()
+      allow update: if isActive()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'usedQuantity', 'supervisorUpdatedAt', 'supervisorUpdatedBy',
-          'supervisorUpdatedById', 'supervisorUpdateSummary', 'supervisorReviewedAt'
+          'supervisorUpdatedById', 'supervisorUpdateSummary', 'supervisorReviewedAt', 'lastUsageId'
         ])
-        && request.resource.data.usedQuantity is number
-        && request.resource.data.usedQuantity > resource.data.get('usedQuantity', 0)
-        && request.resource.data.supervisorUpdatedById == request.auth.uid
-        && request.resource.data.supervisorUpdatedAt is number;
+        && newUsageForStock(request.resource.data, resource.data, '', itemId)
+        && getAfter(/databases/$(database)/documents/inventoryUsage/$(request.resource.data.lastUsageId)).data.projectId == resource.data.projectId;
     }
 
-    // Site-level stock allocations: admins create/edit/delete; supervisors at the
-    // site can read and report usage (including over-usage beyond allocated).
     match /siteInventory/{allocationId} {
-      allow read: if isOwner()
-        || (isSupervisor() && (resource == null || resource.data.siteId in me().get('siteIds', [])));
+      allow read: if isOwner() || (isActive() && (resource == null || assignedToInventorySite(resource.data.siteId)));
       allow create, delete: if isOwner();
       allow update: if isOwner();
-      allow update: if isSupervisor()
-        && resource.data.siteId in me().get('siteIds', [])
+      allow update: if editsInventorySite(resource.data.siteId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'usedQuantity', 'supervisorUpdatedAt', 'supervisorUpdatedBy',
-          'supervisorUpdatedById', 'supervisorUpdateSummary', 'supervisorReviewedAt'
+          'supervisorUpdatedById', 'supervisorUpdateSummary', 'supervisorReviewedAt', 'lastUsageId'
         ])
-        && request.resource.data.usedQuantity is number
-        && request.resource.data.usedQuantity > resource.data.get('usedQuantity', 0)
-        && request.resource.data.supervisorUpdatedById == request.auth.uid
-        && request.resource.data.supervisorUpdatedAt is number;
+        && newUsageForStock(request.resource.data, resource.data, allocationId, resource.data.projectItemId);
     }
 
-    // Append-only consumption records for site allocations.
     match /inventoryUsage/{usageId} {
-      allow read: if isOwner()
-        || (isSupervisor() && (resource == null || resource.data.siteId in me().get('siteIds', [])));
-      allow create: if isOwner()
-        || (isSupervisor()
-            && request.resource.data.siteId in me().get('siteIds', [])
-            && request.resource.data.actorId == request.auth.uid
-            && request.resource.data.actorRole == 'supervisor'
-            && request.resource.data.quantity is number
-            && request.resource.data.quantity > 0);
+      allow get: if isActive() && resource == null;
+      allow read: if isOwner() || (isActive() && assignedToInventorySite(resource.data.siteId));
+      allow create: if isOwner() || (
+        editsInventorySite(request.resource.data.siteId)
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.actorRole == (isSupervisor() ? 'supervisor' : 'crew')
+        && request.resource.data.actorName is string && request.resource.data.at is number
+        && request.resource.data.quantity is number && request.resource.data.quantity > 0
+        && request.resource.data.quantity <= 1000000
+        && request.resource.data.get('note', '') is string && request.resource.data.get('note', '').size() <= 300
+        && validProofs(request.resource.data.proofPhotoIds, request.resource.data.siteId)
+        && get(/databases/$(database)/documents/siteInventory/$(request.resource.data.allocationId)).data.siteId == request.resource.data.siteId
+        && get(/databases/$(database)/documents/siteInventory/$(request.resource.data.allocationId)).data.projectItemId == request.resource.data.projectItemId
+        && get(/databases/$(database)/documents/siteInventory/$(request.resource.data.allocationId)).data.projectId == request.resource.data.projectId
+        && getAfter(/databases/$(database)/documents/siteInventory/$(request.resource.data.allocationId)).data.lastUsageId == usageId
+        && getAfter(/databases/$(database)/documents/projectInventory/$(request.resource.data.projectItemId)).data.lastUsageId == usageId
+      );
       allow update, delete: if isOwner();
+    }
+
+    // Only attached proof photos become readable by other assigned people. No copied media URLs.
+    match /inventoryPhotoLinks/{photoId} {
+      allow read: if isOwner() || assignedToInventorySite(resource.data.siteId);
+      allow create, update: if (isOwner() || editsInventorySite(request.resource.data.siteId))
+        && request.resource.data.keys().hasOnly(['siteId', 'usageId'])
+        && get(/databases/$(database)/documents/photos/$(photoId)).data.siteId == request.resource.data.siteId
+        && getAfter(/databases/$(database)/documents/inventoryUsage/$(request.resource.data.usageId)).data.siteId == request.resource.data.siteId
+        && photoId in getAfter(/databases/$(database)/documents/inventoryUsage/$(request.resource.data.usageId)).data.proofPhotoIds
+        && (resource == null || request.resource.data.siteId == resource.data.siteId);
+      allow delete: if isOwner();
     }
 
     // Activity feed: shared, append-only.

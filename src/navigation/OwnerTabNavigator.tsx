@@ -9,6 +9,7 @@ import ActivityScreen from '@/screens/owner/ActivityScreen';
 import CrewScreen from '@/screens/owner/CrewScreen';
 import MapScreen from '@/screens/owner/MapScreen';
 import PhotosScreen from '@/screens/owner/PhotosScreen';
+import InventoryScreen from '@/screens/worker/InventoryScreen';
 import { OwnerTabParamList } from '@/types/navigation';
 
 const Tab = createBottomTabNavigator<OwnerTabParamList & { Activity: undefined }>();
@@ -19,6 +20,7 @@ const ICONS = {
   Camera: 'camera',
   Photos: 'images',
   Activity: 'pulse',
+  Items: 'cube',
   Profile: 'person-circle',
 } as const;
 
@@ -43,6 +45,7 @@ export default function OwnerTabNavigator() {
       {/* Full-screen viewfinder: the tab bar hides here, same as for workers. */}
       <Tab.Screen name="Camera" component={CameraScreen} options={{ tabBarStyle: { display: 'none' } }} />
       <Tab.Screen name="Photos" component={PhotosScreen} />
+      <Tab.Screen name="Items" component={InventoryScreen} options={{ title: 'Inventory', lazy: false }} />
       <Tab.Screen name="Activity" component={ActivityScreen} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>

@@ -59,6 +59,8 @@ finish the reply with one line (short, to respect the short-reply rule), e.g.:
 
 | Date       | Change                                                                                                                          | Docs updated  |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| 2026-12-10 | Prioritized current and most recent different assigned sites with Checked in / Last checked in tags on mobile Home/Inventory and dashboard per-person lists; reused full session history and added a per-person mobile cache. | yes |
+| 2026-12-10 | Added assigned-site inventory viewing, delegated edit access, shared camera/inventory usage drafts, optional proof photos, durable idempotent sync and mobile/dashboard proof viewing; added rules tests and historical proof-link backfill. Rules deploy and production backfill pending. | yes |
 | 2026-12-08 | Android emulator testing found location-settings prompts covering checkout with GPS off; attendance now skips disabled GPS and location requests/watch retries suppress settings dialogs. | yes |
 | 2026-12-08 | Added fresh GPS snapshots to check-in/out activity events, validation rules and a per-person history index for dashboard Today / Last 7 days map markers. | yes |
 | 2026-12-08 | Restored the camera's continuously visible GPS accuracy meter, including after a location fix is acquired. | yes |

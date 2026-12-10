@@ -16,6 +16,7 @@ jest.mock('@/api/peopleApi', () => ({
   fetchPersonProfile: jest.fn(),
   createPersonProfile: jest.fn(async () => undefined),
   savePushToken: jest.fn(async () => undefined),
+  subscribeToPersonProfile: jest.fn(() => jest.fn()),
 }));
 jest.mock('@/services/authService', () => ({
   onAuthChange: jest.fn(() => jest.fn()),

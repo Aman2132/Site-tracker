@@ -1,5 +1,6 @@
 export type OwnerTabParamList = {
   Map: undefined;
+  Items: { photoId?: string } | undefined;
   /** personId opens that person's sheet (tap-through from Activity). */
   Crew: { personId?: string } | undefined;
   Camera: undefined;
@@ -13,7 +14,7 @@ export type WorkerTabParamList = {
   Home: undefined;
   Camera: undefined;
   MyPhotos: undefined;
-  Items: undefined;
+  Items: { photoId?: string } | undefined;
   SiteMap: undefined;
   Profile: undefined;
 };

@@ -33,6 +33,9 @@ jest.mock('@/services/activityRecognitionService', () => ({
 jest.mock('@/services/permissionsService', () => ({
   requestLocationPermissions: jest.fn(async () => ({ granted: true, background: true })),
 }));
+jest.mock('@/controllers/useSiteVisitHistoryController', () => ({
+  rememberSiteVisit: jest.fn(async () => undefined),
+}));
 jest.mock('@/services/shiftStorage', () => ({
   loadShift: jest.fn(async () => null),
   saveShift: jest.fn(async () => undefined),

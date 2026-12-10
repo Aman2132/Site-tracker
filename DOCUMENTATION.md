@@ -197,6 +197,10 @@ The dashboard crew profile uses a dedicated per-person event subscription for To
 independent of the global activity feed limit. Older records have no historical coordinates to display.
 Deploy the `events` personId/occurredAt composite index and updated event validation rules from this repo.
 
+Assigned site lists on Home and Inventory prioritize the current check-in (green dot, Checked in tag), then the latest different assigned site (Last checked in tag). With no current check-in, the latest site moves first. Other sites retain their existing order; removed assignments never receive history tags. Pausing retains the current site's priority/tag while inventory writes still require an unpaused shift. Home displays Your sites during a shift and tags the check-in picker after checkout.
+
+`useSiteVisitHistoryController` subscribes once at the root to the signed-in person's complete `sessions` history using the existing personId rule/query. It caches the latest session start per site per person on the device, records successful local check-ins immediately, and lets authoritative server snapshots replace outdated cached visits. Resume sessions and repeat visits cannot duplicate a site or label the current site as the previous site. No shared schema, index or rule changes are needed.
+
 ### 6.3 Live location (`locationService`, `sharingService`, `useLocationSharingController`)
 
 | | Background tracking | Camera-screen watch (`watchPreciseFix`) |
@@ -264,13 +268,15 @@ sequenceDiagram
 - **Admin deletion:** the dashboard writes `deletedPhotos/{id}` tombstones; the phone reads its own on load and on returning to foreground and removes the row, file and preview (only for already-synced photos).
 - Role scoping: owner fetches all recent photos, worker only `where personId == uid` (rules reject an unfiltered worker query). The photo store records `loadedFor` so a second person on the same handset never inherits the first's list.
 
-### 6.5 Items / inventory (`useInventoryController`, `inventoryApi`, `inventoryOutbox`)
+### 6.5 Items / inventory (`useInventoryController`, `useInventoryUsageController`, `inventoryApi`)
 
-Crew log what is **received at a site** (name, quantity, unit chips or custom, optional "5 packs × 5 m", note). Entries get a phone-made Firestore id, are saved to an
-AsyncStorage **outbox** immediately and sent to Firestore (retry every 30 s and on foreground; a leftover entry is checked with `inventoryEntryExists` before re-sending).
-Everyone assigned to a site can **read** all its entries (live `where siteId in …`, max 30 sites); only the **creator** may log usage (appends one `usage` item and bumps `usedQuantity`);
-nobody on the crew can edit/delete afterwards — only the dashboard can ("Corrected" via `editedAt`).
-⚠️ This is the **older per-entry model**; the dashboard's new Project → site allocation → usage model is not in the app yet (§13).
+All active people assigned to a site can browse its allocated stock and usage history without checking in. Both field and owner tab sets expose Inventory. Supervisors and admins edit by default; other roles require that site in `people/{uid}.inventoryEditSiteIds`, in addition to assignment. Profiles subscribe live so grants and revocations reach the app without signing in again. Field crew still need an active check-in at that site to record usage. Assigned admins retain their admin ability to record usage without a field shift; their inventory camera flow explicitly associates the capture with the chosen draft site.
+
+One Record usage form accepts an item, quantity used now (up to three decimal places), optional note and up to six site photos. Inventory ? Take photo returns through the camera preview's Attach photo to usage action; Camera ? Use for inventory opens the same draft with the photo selected. Taking a photo preserves the entered quantity/note. Existing uploads are reused. Ordinary photo notes stay separate from consumption records.
+
+Usage drafts and the outbox are stored per person with serialized AsyncStorage writes (`inventoryUsageStorage`). Save usage persists before closing. The controller uploads attached local photos first, then uses a stable usage id to atomically update allocation stock, increment project usage, create `inventoryUsage`, and create `inventoryPhotoLinks/{photoId}` access anchors. Failed sends retry on foreground/interval; a retry never deducts stock again after an interrupted response. Revoked editors retain their queued work locally. New stock and allocation management remain dashboard-only. Legacy `inventory` data remains supported by the API/feed.
+
+Inventory stock cards and usage history show attached thumbnails; tapping opens the zoomable original. Proofs resolve from the original `photos` records rather than copied URLs, and only linked proof photos become readable by assigned colleagues. The picker contains the person's recent site photos and already-shared usage proofs. Photos remain optional.
 
 ### 6.6 Owner screens
 
@@ -307,7 +313,7 @@ Own name and avatar (160 px JPEG stored inline as a data URI ≤150 KB on the pr
 | `people` | any signed-in | self-create once as worker (4 keys); owner updates `role,active,siteIds,email,phone,team,invitedAt` (never own `active`); superadmin toggles `appRole` owner↔worker (not self/other superadmin); self `name`+`avatar` (≤150 KB); never delete |
 | `sites` | signed-in | owner |
 | `sessions` | owner all; worker own (query must filter `personId`) | create own (no `end`); close own once (`end`,`endReason`); owner corrects times/site (`editedAt`); delete superadmin |
-| `photos` | owner all; worker own | create as self; never update; delete owner |
+| `photos` | owner all; active person own; assigned crew may read linked inventory proof at the same site | create as self; never update; delete owner |
 | `deletedPhotos` | owner / own | owner create; delete superadmin |
 | `inventory` | owner; or siteId ∈ my `siteIds` | create for my own sites; creator appends usage only; owner edits/deletes |
 | `events` | signed-in | create if active; delete superadmin only |
@@ -315,9 +321,15 @@ Own name and avatar (160 px JPEG stored inline as a data URI ≤150 KB on the pr
 | `pushTokens` | owner | own doc |
 | **RTDB `positions`** | signed-in | own `positions/{uid}` only; `siteId` indexed |
 
+Inventory permissions: only admins may change `people.inventoryEditSiteIds`, and grants must be within the person's assignments. `siteInventory` and `inventoryUsage` are readable by all active assigned people. Field stock writes require a matching new usage record and consistent site/project roll-ups. `inventoryPhotoLinks/{photoId}` contains only `{siteId, usageId}`; creating a link requires editing access and an actual same-site usage/photo association. It grants no access to unrelated site photos. Admins remove links when deleting photos/sites.
+
+Deployment order: deploy this repo's Firestore rules before rolling out either client, then run the dashboard's `scripts/backfillInventoryPhotoLinks.mts` for historical usage proofs (dry-run first, `--apply` to write). Without the backfill, old dashboard proofs remain visible to admins but may be unavailable to other assigned people on mobile.
+
 The dashboard issues R2 upload URLs only after verifying the caller's Firebase ID token and active profile. Storage credentials live with the dashboard API. R2 delivery URLs are public with the current bucket setup. Prior app builds can still upload to Supabase during the transition.
 
 ## 9. Testing
+
+Inventory rule integration test: start the Firestore emulator locally with project `demo-inventory-permissions`, set `FIRESTORE_EMULATOR_HOST=127.0.0.1:<port>`, then run `node --experimental-strip-types --test scripts/inventory.rules.test.mts`. It loads current rules and clears only that demo project's emulator data. Covers visibility, delegation/revocation, six-photo atomic writes, attribution, retry idempotence, cross-site photos and deactivation.
 
 37 test files under `__tests__/`: API (`peopleApi`, `photosApi`, `eventsApi`, `deletedPhotosApi`), controllers (auth, camera session, crew management, GPS warm-up, live map, map motion,
 photo capture, photo queue, profile, settings, shift), services (EXIF, local media, location, motion, photo queue storage, remote cache, shift storage), stores, utils, `ZoomableImage`.

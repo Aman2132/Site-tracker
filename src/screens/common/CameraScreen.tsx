@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 import React, { useCallback, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -21,6 +22,7 @@ import { useCameraController } from '@/controllers/useCameraController';
 import { useCapturePreviewController } from '@/controllers/useCapturePreviewController';
 import { useCaptureTaskController } from '@/controllers/useCaptureTaskController';
 import { usePhotoNoteController } from '@/controllers/usePhotoNoteController';
+import { WorkerTabParamList } from '@/types/navigation';
 
 /**
  * Camera tab (workers and owners). Camera permission is settled first; the
@@ -28,7 +30,7 @@ import { usePhotoNoteController } from '@/controllers/usePhotoNoteController';
  * once it's granted, so the prompts never overlap.
  */
 export default function CameraScreen() {
-  const navigation = useNavigation();
+  const navigation = useNavigation<BottomTabNavigationProp<WorkerTabParamList>>();
   return (
     <CameraPermissionGate onClose={() => navigation.goBack()}>
       <CameraView />
@@ -66,8 +68,18 @@ function CameraView() {
     liveAccuracy,
     hasFix,
   } = useCameraController(task);
-  const { preview, lastPhoto, photosTab, openPreview, closePreview, upload, uploading, error } =
-    useCapturePreviewController(lastCaptureId);
+  const {
+    preview,
+    lastPhoto,
+    photosTab,
+    openPreview,
+    closePreview,
+    upload,
+    uploading,
+    error,
+    canUseInventory,
+    attachingToUsage,
+  } = useCapturePreviewController(lastCaptureId);
   const {
     sharedNote,
     sharedInventoryId,
@@ -75,13 +87,12 @@ function CameraView() {
     openNote,
     closeNote,
     saveNote,
-    linkable,
   } = usePhotoNoteController();
   const isFocused = useIsFocused();
   useFocusEffect(useCallback(() => closeNote, [closeNote]));
   const insets = useSafeAreaInsets();
   const [editingTask, setEditingTask] = useState(false);
-  const navigation = useNavigation();
+  const navigation = useNavigation<BottomTabNavigationProp<WorkerTabParamList>>();
 
   return (
     <View style={styles.flex}>
@@ -195,6 +206,10 @@ function CameraView() {
           onClose={closePreview}
           onAddNote={() => openNote(preview.id)}
           onUpload={upload}
+          attachingToUsage={attachingToUsage}
+          onUseInventory={
+            canUseInventory ? () => navigation.navigate('Items', { photoId: preview.id }) : undefined
+          }
         />
       )}
 
@@ -202,7 +217,7 @@ function CameraView() {
         visible={isFocused && noteVisible}
         note={sharedNote}
         inventoryId={sharedInventoryId}
-        items={linkable}
+        items={[]}
         onSave={saveNote}
         onClose={closeNote}
       />

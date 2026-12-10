@@ -11,15 +11,16 @@ import {
   updateLegacyInventoryBySupervisor,
   updateSiteAllocationBySupervisor,
 } from '@/api/inventoryApi';
-import { fetchPersonProfile } from '@/api/peopleApi';
 import { fetchSitesByIds } from '@/api/sitesApi';
 import { HAS_FIREBASE_CONFIG, INVENTORY } from '@/constants/config';
 import { refreshOwnProfile } from '@/controllers/refreshOwnProfile';
+import { useInventoryUsageController } from '@/controllers/useInventoryUsageController';
 import { usePullToRefresh } from '@/controllers/usePullToRefresh';
 import { loadOutbox, saveOutbox } from '@/services/inventoryOutbox';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useInventoryStore } from '@/store/useInventoryStore';
 import { useShiftStore } from '@/store/useShiftStore';
+import { useSiteVisitStore } from '@/store/useSiteVisitStore';
 import { InventoryDraft, InventoryEntry, SiteInventoryAllocation } from '@/types/domain';
 import {
   allocationEditProblem,
@@ -33,7 +34,8 @@ import {
   mergeInventory,
   usageProblem,
 } from '@/utils/inventory';
-import { canManageInventoryInApp } from '@/utils/roles';
+import { canEditSiteInventory, hasOwnerAccess } from '@/utils/roles';
+import { prioritizeSites } from '@/utils/sitePriority';
 
 /** Entries handed to Firestore this app run; shared so two screens never send one twice. */
 const inFlight = new Set<string>();
@@ -67,19 +69,16 @@ async function send(personId: string, entry: InventoryEntry, fresh: boolean): Pr
 
 /**
  * Keeps the inventory store live with site stock allocations (`siteInventory`)
- * and legacy deliveries (`inventory`) for supervisors only. Plain crew (`worker`)
- * never subscribe to inventory collections.
+ * and legacy deliveries (`inventory`) for every active assigned person.
  */
 export function useSiteInventoryFeed(refreshNonce = 0) {
   const profile = useAuthStore(state => state.profile);
   const personId = profile?.id;
-  const canManage = canManageInventoryInApp(profile?.appRole);
-  const freshSites = useShiftStore(state => state.sites);
-  const siteIds = freshSites.length ? freshSites.map(site => site.id) : (profile?.siteIds ?? []);
+  const siteIds = profile?.active === false ? [] : (profile?.siteIds ?? []);
   const siteIdsKey = siteIds.join(',');
 
   useEffect(() => {
-    if (!personId || !canManage || !HAS_FIREBASE_CONFIG || siteIds.length === 0) {
+    if (!personId || !HAS_FIREBASE_CONFIG || siteIds.length === 0) {
       useInventoryStore.getState().setEntries([]);
       useInventoryStore.getState().setLoaded(true);
       useInventoryStore.getState().setAllocations([]);
@@ -116,18 +115,17 @@ export function useSiteInventoryFeed(refreshNonce = 0) {
       unsubAllocations();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- siteIdsKey stands in for siteIds
-  }, [personId, canManage, siteIdsKey, refreshNonce]);
+  }, [personId, siteIdsKey, refreshNonce]);
 }
 
 /**
- * Supervisor Inventory tab controller: manages project-allocated site stock
- * (`siteInventory`) and legacy delivery entries (`inventory`). Plain workers
- * receive `canManage: false` and cannot read or mutate inventory.
+ * Assigned-site Inventory tab controller: manages project-allocated site stock
+ * (`siteInventory`) and legacy delivery entries (`inventory`). Mutations require site editing access.
  */
 export function useInventoryController() {
   const profile = useAuthStore(state => state.profile);
   const personId = profile?.id;
-  const canManage = canManageInventoryInApp(profile?.appRole);
+  const canManage = Boolean(profile?.siteIds?.some(id => canEditSiteInventory(profile, id)));
   const entries = useInventoryStore(state => state.entries);
   const outbox = useInventoryStore(state => state.outbox);
   const loaded = useInventoryStore(state => state.loaded);
@@ -136,8 +134,21 @@ export function useInventoryController() {
   const sites = useShiftStore(state => state.sites);
   const activeShift = useShiftStore(state => state.active);
   const activeSiteId = activeShift?.siteId;
+  const visits = useSiteVisitStore(state => (personId ? state.byPerson[personId] : undefined)) ?? {};
+  const sitePriority = prioritizeSites(
+    sites.filter(site => profile?.siteIds?.includes(site.id)),
+    activeSiteId,
+    visits
+  );
   const checkedInSiteId = activeShift && !activeShift.paused ? activeShift.siteId : null;
   const isShiftPaused = Boolean(activeShift?.paused);
+  const [selectedSite, setSelectedSite] = useState('');
+  const selectedSiteId = profile?.siteIds?.includes(selectedSite)
+    ? selectedSite
+    : checkedInSiteId && profile?.siteIds?.includes(checkedInSiteId)
+      ? checkedInSiteId
+      : (profile?.siteIds?.[0] ?? '');
+  const usage = useInventoryUsageController(selectedSiteId, allocations);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
 
@@ -182,28 +193,31 @@ export function useInventoryController() {
     };
   }, [waiting, flush]);
 
+  const assignedSitesKey = (profile?.siteIds ?? []).join(',');
   useEffect(() => {
-    if (!personId || sites.length || !HAS_FIREBASE_CONFIG) return;
-    fetchPersonProfile(personId)
-      .then(p => fetchSitesByIds(p?.siteIds ?? []))
-      .then(list => useShiftStore.getState().setSites(list))
-      .catch(error => console.warn('[inventory] load sites failed —', error));
-  }, [personId, sites.length]);
+    let current = true;
+    if (!personId || !HAS_FIREBASE_CONFIG) return;
+    fetchSitesByIds(assignedSitesKey ? assignedSitesKey.split(',') : [])
+      .then(list => {
+        if (current) useShiftStore.getState().setSites(list);
+      })
+      .catch(error => console.warn('[inventory] load sites failed', error));
+    return () => {
+      current = false;
+    };
+  }, [personId, assignedSitesKey]);
 
   const items = useMemo(() => mergeInventory(entries, outbox), [entries, outbox]);
-  const listed = useMemo(
-    () => [...items].sort((a, b) => Number(isUsedUp(a)) - Number(isUsedUp(b))),
-    [items]
-  );
+  const listed = useMemo(() => [...items].sort((a, b) => Number(isUsedUp(a)) - Number(isUsedUp(b))), [items]);
   const siteNames = useMemo(() => Object.fromEntries(sites.map(s => [s.id, s.name])), [sites]);
   const checkedInSiteName = checkedInSiteId
     ? (siteNames[checkedInSiteId] ?? activeShift?.siteName ?? 'Current site')
     : null;
   const listedAllocations = useMemo(
     () =>
-      checkedInSiteId
+      selectedSiteId
         ? allocations
-            .filter(a => a.siteId === checkedInSiteId)
+            .filter(a => a.siteId === selectedSiteId)
             .sort(
               (a, b) =>
                 Number(isAllocationDepleted(a) && a.usedQuantity <= a.quantity + 1e-9) -
@@ -211,19 +225,19 @@ export function useInventoryController() {
                 b.allocatedAt - a.allocatedAt
             )
         : [],
-    [allocations, checkedInSiteId]
+    [allocations, selectedSiteId]
   );
 
   const add = useCallback(
-    async (): Promise<string | null> =>
-      'New stock must be added by an admin from the dashboard.',
+    async (): Promise<string | null> => 'New stock must be added by an admin from the dashboard.',
     []
   );
 
   const editEntry = useCallback(
     async (entry: InventoryEntry, draft: InventoryDraft, usedQuantity: number): Promise<string | null> => {
       if (!profile) return 'Sign in again.';
-      if (!canManage) return 'Only supervisors can update inventory.';
+      if (!canEditSiteInventory(profile, entry.siteId) || !canEditSiteInventory(profile, draft.siteId))
+        return 'You do not have editing access for this site.';
       if (entry.pending) return 'Still sending this item — try again once it has synced.';
       const problem = draftProblem(draft, INVENTORY);
       if (problem) return problem;
@@ -262,15 +276,19 @@ export function useInventoryController() {
   const unitFor = useCallback((name: string) => lastUnitFor(items, name), [items]);
 
   /** Only supervisors may log usage or edit deliveries at their sites. */
-  const canLogUsage = useCallback(() => canManage, [canManage]);
+  const canLogUsage = useCallback(
+    (entry: InventoryEntry) => canEditSiteInventory(profile, entry.siteId),
+    [profile]
+  );
   const canEditEntry = useCallback(
-    (entry: InventoryEntry) => canManage && !entry.pending,
-    [canManage]
+    (entry: InventoryEntry) => canEditSiteInventory(profile, entry.siteId) && !entry.pending,
+    [profile]
   );
 
   const logUsage = useCallback(
     async (entry: InventoryEntry, quantity: number, note: string): Promise<string | null> => {
-      if (!profile || !canManage) return 'Only supervisors can update inventory.';
+      if (!profile || !canEditSiteInventory(profile, entry.siteId))
+        return 'You do not have editing access for this site.';
       if (entry.pending) return 'Still sending this item — try again once it has synced.';
       const problem = usageProblem(entry, quantity, note, INVENTORY.maxNoteChars);
       if (problem) return problem;
@@ -286,12 +304,9 @@ export function useInventoryController() {
   );
 
   const logAllocationUsage = useCallback(
-    async (
-      allocation: SiteInventoryAllocation,
-      quantity: number,
-      note: string
-    ): Promise<string | null> => {
-      if (!profile || !canManage) return 'Only supervisors can update inventory.';
+    async (allocation: SiteInventoryAllocation, quantity: number, note: string): Promise<string | null> => {
+      if (!profile || !canEditSiteInventory(profile, allocation.siteId))
+        return 'You do not have editing access for this site.';
       if (!checkedInSiteId || allocation.siteId !== checkedInSiteId) {
         return "Check in on this site to update the site's inventory details.";
       }
@@ -318,13 +333,9 @@ export function useInventoryController() {
       nextUsedQuantity: number,
       note: string
     ): Promise<string | null> => {
-      if (!profile || !canManage) return 'Only supervisors can update inventory.';
-      const problem = allocationEditProblem(
-        allocation,
-        nextUsedQuantity,
-        note,
-        INVENTORY.maxNoteChars
-      );
+      if (!profile || !canEditSiteInventory(profile, allocation.siteId))
+        return 'You do not have editing access for this site.';
+      const problem = allocationEditProblem(allocation, nextUsedQuantity, note, INVENTORY.maxNoteChars);
       if (problem) return problem;
       if (!HAS_FIREBASE_CONFIG) return 'Connect Firebase to update site stock.';
       try {
@@ -342,11 +353,20 @@ export function useInventoryController() {
   );
 
   return {
+    ...usage,
+    adminInventoryAccess: hasOwnerAccess(profile?.appRole),
+    allAllocations: allocations,
+    canEditDraftSite: canEditSiteInventory(profile, usage.usageDraft?.siteId ?? ''),
+    selectedSiteId,
+    setSelectedSiteId: setSelectedSite,
+    canEditSelectedSite: canEditSiteInventory(profile, selectedSiteId),
     canManage,
     items: listed,
     allocations: listedAllocations,
     loaded: loaded && allocationsLoaded,
-    sites,
+    sites: sitePriority.sites,
+    currentSiteId: activeSiteId,
+    lastCheckedInSiteId: sitePriority.lastCheckedInSiteId,
     siteNames,
     checkedInSiteId,
     checkedInSiteName,

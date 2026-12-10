@@ -268,6 +268,7 @@ export const PHOTO_UPLOAD = {
 
 /** Items tab: what the crew receive at a site. */
 export const INVENTORY = {
+  maxProofPhotos: 6,
   /** Unit chips, in the order shown. "Other" (typed) is always offered after these. */
   units: ['pcs', 'bags', 'kg', 'tonne', 'm', 'ft', 'sq ft', 'litre', 'box', 'roll', 'set'],
   maxNameChars: 80,

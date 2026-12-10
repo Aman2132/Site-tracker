@@ -9,9 +9,7 @@ import HomeScreen from '@/screens/worker/HomeScreen';
 import InventoryScreen from '@/screens/worker/InventoryScreen';
 import QueueScreen from '@/screens/worker/QueueScreen';
 import SiteMapScreen from '@/screens/worker/SiteMapScreen';
-import { useAuthStore } from '@/store/useAuthStore';
 import { WorkerTabParamList } from '@/types/navigation';
-import { canManageInventoryInApp } from '@/utils/roles';
 
 const Tab = createBottomTabNavigator<WorkerTabParamList>();
 
@@ -25,9 +23,6 @@ const ICONS = {
 } as const;
 
 export default function WorkerTabNavigator() {
-  const appRole = useAuthStore(state => state.profile?.appRole);
-  const showInventory = canManageInventoryInApp(appRole);
-
   return (
     <Tab.Navigator
       screenOptions={{ headerShown: false }}
@@ -41,7 +36,7 @@ export default function WorkerTabNavigator() {
       <Tab.Screen name="Home" component={HomeScreen} />
       <Tab.Screen name="Camera" component={CameraScreen} options={{ tabBarStyle: { display: 'none' } }} />
       <Tab.Screen name="MyPhotos" component={QueueScreen} options={{ title: 'Photos' }} />
-      {showInventory && <Tab.Screen name="Items" component={InventoryScreen} />}
+      <Tab.Screen name="Items" component={InventoryScreen} options={{ title: 'Inventory', lazy: false }} />
       <Tab.Screen name="SiteMap" component={SiteMapScreen} options={{ title: 'Map' }} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>

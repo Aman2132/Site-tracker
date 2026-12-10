@@ -16,7 +16,14 @@ import {
 
 import { firestore } from './firebaseClient';
 
-import { InventoryEntry, SiteInventoryAllocation, UsageLogEntry } from '@/types/domain';
+import {
+  InventoryEntry,
+  SiteInventoryAllocation,
+  UsageLogEntry,
+  InventoryUsageRecord,
+  PendingInventoryUsage,
+  Photo,
+} from '@/types/domain';
 import { formatQuantity } from '@/utils/inventory';
 
 const INVENTORY_COLLECTION = 'inventory';
@@ -108,44 +115,59 @@ function toAllocation(id: string, data: Record<string, unknown>): SiteInventoryA
   };
 }
 
-/**
- * Every legacy delivery entry for the given sites, live.
- */
+/** Query in Firestore-sized chunks so every assigned site is included. */
+function subscribeToSites<T>(
+  collectionName: string,
+  siteIds: string[],
+  convert: (id: string, data: Record<string, unknown>, pending: boolean) => T,
+  onChange: (values: T[]) => void,
+  onError: (error: Error) => void
+): () => void {
+  const ids = [...new Set(siteIds)];
+  if (!ids.length) {
+    onChange([]);
+    return () => {};
+  }
+  const parts = new Map<number, T[]>();
+  const stops: (() => void)[] = [];
+  for (let start = 0; start < ids.length; start += IN_QUERY_LIMIT) {
+    const part = start;
+    stops.push(
+      onSnapshot(
+        query(
+          collection(firestore, collectionName),
+          where('siteId', 'in', ids.slice(start, start + IN_QUERY_LIMIT))
+        ),
+        snapshot => {
+          parts.set(
+            part,
+            snapshot.docs.map(d => convert(d.id, d.data(), d.metadata.hasPendingWrites))
+          );
+          onChange([...parts.entries()].sort(([a], [b]) => a - b).flatMap(([, values]) => values));
+        },
+        onError
+      )
+    );
+  }
+  return () => stops.forEach(stop => stop());
+}
+
+/** Every legacy delivery at the assigned sites, live. */
 export function subscribeToSiteInventory(
   siteIds: string[],
   onChange: (entries: InventoryEntry[]) => void,
   onError: (error: Error) => void
 ): () => void {
-  const ids = siteIds.slice(0, IN_QUERY_LIMIT);
-  if (ids.length === 0) {
-    onChange([]);
-    return () => {};
-  }
-  return onSnapshot(
-    query(collection(firestore, INVENTORY_COLLECTION), where('siteId', 'in', ids)),
-    snapshot => onChange(snapshot.docs.map(d => toEntry(d.id, d.data(), d.metadata.hasPendingWrites))),
-    onError
-  );
+  return subscribeToSites(INVENTORY_COLLECTION, siteIds, toEntry, onChange, onError);
 }
 
-/**
- * Live site-level stock allocations (`siteInventory`) assigned to the given sites.
- */
+/** Every project stock allocation at the assigned sites, live. */
 export function subscribeToSiteAllocations(
   siteIds: string[],
   onChange: (allocations: SiteInventoryAllocation[]) => void,
   onError: (error: Error) => void
 ): () => void {
-  const ids = siteIds.slice(0, IN_QUERY_LIMIT);
-  if (ids.length === 0) {
-    onChange([]);
-    return () => {};
-  }
-  return onSnapshot(
-    query(collection(firestore, SITE_INVENTORY_COLLECTION), where('siteId', 'in', ids)),
-    snapshot => onChange(snapshot.docs.map(d => toAllocation(d.id, d.data()))),
-    onError
-  );
+  return subscribeToSites(SITE_INVENTORY_COLLECTION, siteIds, toAllocation, onChange, onError);
 }
 
 /**
@@ -225,81 +247,112 @@ export async function updateLegacyInventoryBySupervisor(
   });
 }
 
-/**
- * Supervisor logs consumption against a site allocation. Atomically updates both
- * `siteInventory` and parent `projectInventory`, appends an `inventoryUsage`
- * record with `actorRole: 'supervisor'`, and flags the item for admin review.
- */
+/** Stable ids make retrying a saved usage safe after an interrupted connection. */
+export function newInventoryUsageId(): string {
+  return doc(collection(firestore, INVENTORY_USAGE_COLLECTION)).id;
+}
+
+export function subscribeToInventoryUsage(
+  siteId: string,
+  onChange: (records: InventoryUsageRecord[]) => void,
+  onError: (error: Error) => void
+) {
+  return onSnapshot(
+    query(collection(firestore, INVENTORY_USAGE_COLLECTION), where('siteId', '==', siteId)),
+    snapshot => {
+      onChange(
+        snapshot.docs
+          .map(d => ({ id: d.id, ...d.data() }) as InventoryUsageRecord)
+          .sort((a, b) => b.at - a.at)
+      );
+    },
+    onError
+  );
+}
+
+/** Resolve proof by id so a deleted photo disappears instead of leaving a copied URL. */
+export function subscribeToInventoryProofPhotos(ids: string[], onChange: (photos: Photo[]) => void) {
+  const photos = new Map<string, Photo>();
+  const emit = () => onChange([...photos.values()]);
+  const stops = [...new Set(ids)].map(id =>
+    onSnapshot(
+      doc(firestore, 'photos', id),
+      snap => {
+        if (snap.exists()) photos.set(id, { id, ...snap.data(), synced: true } as Photo);
+        else photos.delete(id);
+        emit();
+      },
+      () => {
+        photos.delete(id);
+        emit();
+      }
+    )
+  );
+  emit();
+  return () => stops.forEach(stop => stop());
+}
+
+/** All stock changes and proof links commit together, once, after photo uploads complete. */
+export async function sendInventoryUsage(usage: PendingInventoryUsage): Promise<void> {
+  const usageRef = doc(firestore, INVENTORY_USAGE_COLLECTION, usage.id);
+  await runTransaction(firestore, async transaction => {
+    if ((await transaction.get(usageRef)).exists()) return;
+    const allocationRef = doc(firestore, SITE_INVENTORY_COLLECTION, usage.allocationId);
+    const allocationSnap = await transaction.get(allocationRef);
+    if (!allocationSnap.exists()) throw new Error('That site allocation no longer exists.');
+    const allocation = allocationSnap.data();
+    if (allocation.siteId !== usage.siteId) throw new Error('The allocation site changed.');
+    const nextUsed = roundQty(Number(allocation.usedQuantity ?? 0) + usage.quantity);
+    const highlight = {
+      supervisorUpdatedAt: usage.at,
+      supervisorUpdatedBy: usage.actorName,
+      supervisorUpdatedById: usage.actorId,
+      supervisorUpdateSummary: `Used ${formatQuantity(usage.quantity)} ${String(allocation.unit)} at site`,
+      supervisorReviewedAt: deleteField(),
+      lastUsageId: usage.id,
+    };
+    transaction.update(allocationRef, { usedQuantity: nextUsed, ...highlight });
+    transaction.update(doc(firestore, PROJECT_INVENTORY_COLLECTION, String(allocation.projectItemId)), {
+      usedQuantity: increment(usage.quantity),
+      ...highlight,
+    });
+    const { id: _id, ...record } = usage;
+    transaction.set(usageRef, {
+      ...record,
+      projectId: String(allocation.projectId),
+      projectItemId: String(allocation.projectItemId),
+      name: String(allocation.name),
+      unit: String(allocation.unit),
+      createdAt: serverTimestamp(),
+    });
+    for (const photoId of usage.proofPhotoIds) {
+      transaction.set(doc(firestore, 'inventoryPhotoLinks', photoId), {
+        siteId: usage.siteId,
+        usageId: usage.id,
+      });
+    }
+  });
+}
+
+/** Compatibility for older callers; new UI uses its durable outbox. */
 export async function recordSiteAllocationUsage(
   allocationId: string,
   quantity: number,
   note: string,
   actor: InventoryActor
 ): Promise<void> {
-  const trimmedNote = note.trim();
-  const now = Date.now();
-  const usageRef = doc(collection(firestore, INVENTORY_USAGE_COLLECTION));
-
-  await runTransaction(firestore, async transaction => {
-    const allocationRef = doc(firestore, SITE_INVENTORY_COLLECTION, allocationId);
-    const allocationSnap = await transaction.get(allocationRef);
-    if (!allocationSnap.exists()) throw new Error('That site allocation no longer exists.');
-    const allocation = allocationSnap.data();
-    const projectItemId = String(allocation.projectItemId ?? '');
-    const projectItemRef = doc(firestore, PROJECT_INVENTORY_COLLECTION, projectItemId);
-    const projectItemSnap = await transaction.get(projectItemRef);
-
-    const total = Number(allocation.quantity ?? 0);
-    const currentUsed = Number(allocation.usedQuantity ?? 0);
-    if (!Number.isFinite(quantity) || quantity <= 0) {
-      throw new Error('Enter how much was used (a number above 0).');
-    }
-
-    const nextAllocationUsed = roundQty(currentUsed + quantity);
-    const unit = String(allocation.unit ?? '');
-    const overBy = roundQty(nextAllocationUsed - total);
-    const summary =
-      overBy > EPSILON
-        ? `Used ${formatQuantity(quantity)} ${unit} (-${formatQuantity(overBy)} over allocated)`
-        : `Used ${formatQuantity(quantity)} ${unit} at site`;
-    const highlight = {
-      supervisorUpdatedAt: now,
-      supervisorUpdatedBy: actor.name,
-      supervisorUpdatedById: actor.id,
-      supervisorUpdateSummary: summary,
-      supervisorReviewedAt: deleteField(),
-    };
-
-    transaction.update(allocationRef, {
-      usedQuantity: nextAllocationUsed,
-      ...highlight,
-    });
-
-    if (projectItemSnap.exists()) {
-      const projectData = projectItemSnap.data();
-      const nextProjectUsed = roundQty(Number(projectData.usedQuantity ?? 0) + quantity);
-      transaction.update(projectItemRef, {
-        usedQuantity: nextProjectUsed,
-        ...highlight,
-      });
-    }
-
-    transaction.set(usageRef, {
-      projectId: String(allocation.projectId ?? ''),
-      projectItemId,
-      allocationId,
-      siteId: String(allocation.siteId ?? ''),
-      name: String(allocation.name ?? ''),
-      unit,
-      quantity,
-      ...(trimmedNote ? { note: trimmedNote } : {}),
-      proofPhotoIds: [],
-      actorId: actor.id,
-      actorName: actor.name,
-      actorRole: 'supervisor',
-      at: now,
-      createdAt: serverTimestamp(),
-    });
+  const snap = await getDoc(doc(firestore, SITE_INVENTORY_COLLECTION, allocationId));
+  await sendInventoryUsage({
+    id: newInventoryUsageId(),
+    allocationId,
+    siteId: String(snap.data()?.siteId ?? ''),
+    quantity,
+    note,
+    proofPhotoIds: [],
+    actorId: actor.id,
+    actorName: actor.name,
+    actorRole: 'supervisor',
+    at: Date.now(),
   });
 }
 
